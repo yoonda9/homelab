@@ -1,0 +1,19 @@
+# Managed by Ansible (roles/youtrack). Do not edit by hand.
+services:
+  youtrack:
+    image: "{{ youtrack_image }}"
+    container_name: youtrack
+    restart: unless-stopped
+    stop_grace_period: "{{ youtrack_stop_grace }}"
+    ports:
+      - "{{ youtrack_listen_port }}:8080"
+    volumes:
+      - {{ youtrack_root }}/data:/opt/youtrack/data
+      - {{ youtrack_root }}/conf:/opt/youtrack/conf
+      - {{ youtrack_root }}/logs:/opt/youtrack/logs
+      - {{ youtrack_root }}/backups:/opt/youtrack/backups
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -31,7 +31,7 @@ def _default(name: str) -> str | None:
 
 
 def test_layout() -> bool:
-    missing = [f for f in ("defaults/main.yml", "meta/main.yml") if not (ROLE / f).is_file()]
+    missing = [f for f in ("defaults/main.yml", "meta/main.yml", "tasks/main.yml") if not (ROLE / f).is_file()]
     return _report(not missing, f"role has defaults and meta (missing: {missing})")
 
 
@@ -88,6 +88,47 @@ def test_meta_depends_on_geerlingguy_docker() -> bool:
         and re.search(r"docker_users:\s*\[\]", m)
     )
     return _report(bool(ok), "meta/main.yml depends on geerlingguy.docker with the runner's four parameters")
+
+
+def test_dirs_task() -> bool:
+    t = _read("tasks/dirs.yml")
+    main = _read("tasks/main.yml")
+    subdirs = all(d in t for d in ("data", "conf", "logs", "backups"))
+    modes = bool(re.search(r"mode:\s*[\"']0750[\"']", t))
+    owner = "youtrack_uid" in t and "youtrack_gid" in t
+    no_acl = not re.search(r"ansible\.posix\.acl|setfacl|^\s*acl:", t, re.M)
+    wired = bool(re.search(r"import_tasks:\s*dirs\.yml", main))
+    ok = subdirs and modes and owner and no_acl and wired
+    return _report(ok, "dirs.yml makes data/conf/logs/backups 0750 as youtrack_uid:gid, no ACL, wired from main.yml")
+
+
+def test_compose_template() -> bool:
+    c = _read("templates/compose.yml.j2")
+    t = _read("tasks/compose.yml")
+    main = _read("tasks/main.yml")
+    checks = {
+        "image var": "image: \"{{ youtrack_image }}\"" in c,
+        "container_name": "container_name: youtrack" in c,
+        "grace var": "stop_grace_period: \"{{ youtrack_stop_grace }}\"" in c,
+        "port": bool(re.search(r"ports:\s*\[?.*\{\{ youtrack_listen_port \}\}:8080", c, re.S)),
+        "four mounts": all(
+            re.search(rf"{{{{ youtrack_root }}}}/{d}:/opt/youtrack/{d}\b", c) for d in ("data", "conf", "logs", "backups")
+        ),
+        "bounded logs": "json-file" in c and 'max-size: "10m"' in c and 'max-file: "3"' in c,
+        "restart": "restart: unless-stopped" in c,
+        "renders to root": "compose.yml.j2" in t and "{{ youtrack_root }}/compose.yml" in t,
+        "wired": bool(re.search(r"import_tasks:\s*compose\.yml", main)),
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"compose template matches §5.3 (failing: {bad})")
+
+
+def test_main_order_so_far() -> bool:
+    main = _read("tasks/main.yml")
+    names = re.findall(r"import_tasks:\s*(\w+)\.yml", main)
+    order = ["dirs", "upgrade_guard", "compose", "configure", "run"]
+    ok = names == [n for n in order if n in names] and names[:1] == ["dirs"]
+    return _report(ok, f"main.yml imports tasks in design order (got {names})")
 
 
 def main() -> int:

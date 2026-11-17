@@ -1,0 +1,16 @@
+---
+# 13001:13001 0750, no ACL: the container's user owns everything it writes;
+# nothing else on the VM needs to read it.
+- name: Create the YouTrack root and its four mounts
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ youtrack_uid }}"
+    group: "{{ youtrack_gid }}"
+    mode: "0750"
+  loop:
+    - "{{ youtrack_root }}"
+    - "{{ youtrack_root }}/data"
+    - "{{ youtrack_root }}/conf"
+    - "{{ youtrack_root }}/logs"
+    - "{{ youtrack_root }}/backups"
