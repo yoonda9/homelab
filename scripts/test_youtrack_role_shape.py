@@ -142,12 +142,30 @@ def test_upgrade_guard_task() -> bool:
     return _report(not bad, f"upgrade_guard.yml wires the helper with the stamp, backups and allow flag (failing: {bad})")
 
 
-def test_main_order_so_far() -> bool:
+def test_main_order() -> bool:
     main = _read("tasks/main.yml")
     names = re.findall(r"import_tasks:\s*(\w+)\.yml", main)
     order = ["dirs", "upgrade_guard", "compose", "configure", "run"]
-    ok = names == [n for n in order if n in names] and names[:2] == ["dirs", "upgrade_guard"]
-    return _report(ok, f"main.yml imports tasks in design order (got {names})")
+    return _report(names == order, f"main.yml imports tasks in design order (got {names})")
+
+
+def test_run_task() -> bool:
+    t = _read("tasks/run.yml")
+    compose = _read("tasks/compose.yml")
+    checks = {
+        "inspects State.Running": "State.Running" in t,
+        "compares image": "Config.Image" in t and "{{ youtrack_image }}" in t,
+        "config drift from compose render": "youtrack_compose_render" in t and "youtrack_compose_render" in compose,
+        "configure drift": "youtrack_configure_wanted" in t,
+        "compose up -d": "compose.yml up -d" in t,
+        "waits 200/302/401": "status_code: [200, 302, 401]" in t and "status in [200, 302, 401]" in t and "127.0.0.1:{{ youtrack_listen_port }}" in t,
+        "retries": "retries:" in t and "until:" in t,
+        "stamp written": "{{ youtrack_root }}/.deployed-image" in t and "content: " in t,
+        "stamp after wait": t.find("until:") != -1 and t.find(".deployed-image") > t.find("until:"),
+        "wired": bool(re.search(r"import_tasks:\s*run\.yml", _read("tasks/main.yml"))),
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"run.yml matches design 4.4 row 5 (failing: {bad})")
 
 
 def test_configure_task() -> bool:

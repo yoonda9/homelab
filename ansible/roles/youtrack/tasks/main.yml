@@ -1,6 +1,5 @@
 ---
 # Order is load-bearing (design §4.4): dirs -> upgrade_guard -> compose -> configure -> run.
-# configure and run join in later rows.
 - name: Create the YouTrack directories
   ansible.builtin.import_tasks: dirs.yml
 
@@ -12,3 +11,6 @@
 
 - name: Apply configure arguments before the first start
   ansible.builtin.import_tasks: configure.yml
+
+- name: Start the container and wait for it
+  ansible.builtin.import_tasks: run.yml

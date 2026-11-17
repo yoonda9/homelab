@@ -1,0 +1,41 @@
+---
+# Design §4.4 row 5. Acts only when the container is missing, not State.Running, or its
+# image/config differs; a stopped container is NOT converged. Then waits, then stamps.
+- name: Inspect the youtrack container
+  ansible.builtin.command: docker inspect --format '{{ '{{' }}.State.Running{{ '}}' }} {{ '{{' }}.Config.Image{{ '}}' }}' youtrack
+  register: youtrack_inspect
+  changed_when: false
+  failed_when: false
+
+- name: Decide whether the container must be (re)started
+  ansible.builtin.set_fact:
+    youtrack_run_wanted: >-
+      {{ youtrack_inspect.rc != 0
+         or youtrack_inspect.stdout.split(' ')[0] != 'true'
+         or youtrack_inspect.stdout.split(' ')[1] != youtrack_image
+         or youtrack_compose_render is changed
+         or youtrack_configure_wanted | bool }}
+
+- name: Start the container
+  ansible.builtin.command: docker compose -f {{ youtrack_root }}/compose.yml up -d
+  when: youtrack_run_wanted | bool
+  changed_when: true
+
+- name: Wait for YouTrack to answer (200, 302 or 401)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ youtrack_listen_port }}/"
+    status_code: [200, 302, 401]
+    follow_redirects: none
+  register: youtrack_ready
+  until: youtrack_ready.status in [200, 302, 401]
+  retries: 60
+  delay: 5
+  when: youtrack_run_wanted | bool
+
+- name: Record the deployed image
+  ansible.builtin.copy:
+    dest: "{{ youtrack_root }}/.deployed-image"
+    content: "{{ youtrack_image }}\n"
+    owner: "{{ youtrack_uid }}"
+    group: "{{ youtrack_gid }}"
+    mode: "0640"
