@@ -22,7 +22,8 @@ Step 1 wave (7 code rows + 1 ⛔ gate row), materialized 2026-11-17 by the strat
 - DONE: vm-harden-role (task-1794955091-74a3) — commit 7f1b16b, review.passed (guard 11/11, ansible-lint OK, runner role diff empty).
 - DONE: tofu-vm-and-moved (task-1794955204-34d8) — commit 7444364, review.passed (youtrack tofu shape 5/5, runner guard 6/6, moved-block and vm_id mutants red, tofu validate ok). Nits: commit subject differs from spec; firewall marker is docstring-only.
 - DONE: site-play-youtrack (task-1794955130-f0f5) — commit 3a95591, review.passed (guard 22/22; drop-vm_harden and hosts youtrack->all mutants red, tree restored). syntax-check/lint not runnable here (vault env unset).
-- Remaining: justfile-play-youtrack, runbook-skeleton, firewall (now unblocked), gen-inventory (now unblocked); ⛔ gate-apply-vm112 (last).
+- DONE: youtrack-firewall (task-1794955204-80c0) — commit bbc5534, review.passed (youtrack tofu guard 13/13, runner firewall 11/11, runner tofu 6/6, tofu validate ok; mutants red).
+- Remaining: justfile-play-youtrack, runbook-skeleton, gen-inventory; ⛔ gate-apply-vm112 (last).
 
 ## Step 1 — tofu firewall + guard narrowing (task-1794955204-80c0)
 

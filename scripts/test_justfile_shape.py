@@ -373,6 +373,33 @@ def test_play_runner_limits_to_gitlab_runner() -> bool:
     return ok
 
 
+def test_play_youtrack_limits_to_youtrack() -> bool:
+    """`play-youtrack *ARGS` plays site.yml limited to the youtrack group (Step 1).
+
+    The `--limit youtrack` keeps CT 110 / CT 111 / VM 120 untouched, and the
+    variadic `*ARGS` (forwarded after the limit) lets `-e youtrack_allow_upgrade=true`
+    and `--check` through. Also runs from `ansible/`.
+    """
+    text = _justfile_text()
+    body = _recipe_body("play-youtrack", text)
+    wd = re.search(
+        r"^\[working-directory:\s*'ansible'\]\s*\n\s*play-youtrack\s+\*ARGS\s*:",
+        text,
+        re.MULTILINE,
+    )
+    limited = re.search(
+        r"ansible-playbook\s+site\.yml\b[^\n]*--limit(?:\s+|=)youtrack(?![\w-])"
+        r"[^\n]*\{\{\s*ARGS\s*\}\}",
+        body,
+    )
+    ok = bool(body) and wd is not None and limited is not None
+    print(
+        f"{'OK' if ok else 'FAIL'}: play-youtrack runs site.yml --limit youtrack {{{{ARGS}}}} "
+        f"from ansible/ (body={body.strip()!r}, workdir={wd is not None})"
+    )
+    return ok
+
+
 def test_runner_reimage_replaces_vm_and_firewall() -> bool:
     """`runner-reimage NAME` replaces the VM and that runner's firewall objects (Step 10d).
 
@@ -442,6 +469,7 @@ TESTS = (
     test_bootstrap_invokes_script,
     test_build_all_sweeps_three,
     test_play_runner_limits_to_gitlab_runner,
+    test_play_youtrack_limits_to_youtrack,
     test_runner_reimage_replaces_vm_and_firewall,
     test_runner_smoke_runs_installed_script,
 )

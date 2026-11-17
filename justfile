@@ -44,6 +44,13 @@ play:
 play-runner:
     ansible-playbook site.yml --limit gitlab_runner
 
+# Play only the youtrack inventory group (VM 112); every other host is untouched.
+# Extra ansible-playbook args pass through (e.g. `just play-youtrack --check`,
+# `just play-youtrack -e youtrack_allow_upgrade=true`). Run `just gen-inventory` first.
+[working-directory: 'ansible']
+play-youtrack *ARGS:
+    ansible-playbook site.yml --limit youtrack {{ ARGS }}
+
 # acme_ca_server (group_vars/all/vars.yml) is ALREADY LE prod, so an ordinary
 # `just play` renders the prod CA — but acme.json is keyed by resolver name
 # (le-dns-cf), so if the store still holds an older (e.g. staging) cert Traefik
