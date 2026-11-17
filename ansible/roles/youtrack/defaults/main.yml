@@ -18,6 +18,10 @@ youtrack_jvm_options:
   - -Ddisable.configuration.wizard.on.upgrade=true
   - -Djetbrains.hub.auth.login.throttling.enabled=true
 
+# Design §8 D11 is unmeasured: false = two configure calls (--base-url, then -J...);
+# flip to true only after the live measurement shows one call accepts both.
+youtrack_configure_single_call: false
+
 youtrack_stop_grace: 60s
 # Command line only (-e youtrack_allow_upgrade=true); never committed true.
 youtrack_allow_upgrade: false

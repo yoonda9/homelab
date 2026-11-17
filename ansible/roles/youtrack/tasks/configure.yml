@@ -1,0 +1,61 @@
+---
+# Runs before the first start (design §4.4 row 4). The stamp lives INSIDE conf/ so a
+# restore that empties conf/ also drops it; a missing youtrack.jvmoptions is a mismatch too.
+- name: Compute the configure argument list
+  ansible.builtin.set_fact:
+    youtrack_configure_base_args: "--base-url={{ youtrack_base_url }}"
+    youtrack_configure_jvm_args: "{{ youtrack_jvm_options | map('regex_replace', '^', '-J') | join(' ') }}"
+
+- name: Read the configure stamp
+  ansible.builtin.slurp:
+    src: "{{ youtrack_root }}/conf/.homelab-configure-args"
+  register: youtrack_configure_stamp
+  failed_when: false
+
+- name: Look for the generated jvmoptions file
+  ansible.builtin.stat:
+    path: "{{ youtrack_root }}/conf/youtrack.jvmoptions"
+  register: youtrack_jvmoptions
+
+- name: Decide whether configure must run
+  ansible.builtin.set_fact:
+    youtrack_configure_wanted: >-
+      {{ not youtrack_jvmoptions.stat.exists
+         or (youtrack_configure_stamp.content | default('') | b64decode | trim)
+            != (youtrack_configure_base_args ~ ' ' ~ youtrack_configure_jvm_args) }}
+
+- name: Gracefully stop the container before reconfiguring
+  ansible.builtin.command: docker compose -f {{ youtrack_root }}/compose.yml stop -t {{ youtrack_stop_grace | regex_replace('s$', '') }}
+  when: youtrack_configure_wanted | bool
+  changed_when: true
+  failed_when: false
+
+- name: Run configure in one call (only once D11 is measured)
+  ansible.builtin.command: >-
+    docker run --rm -v {{ youtrack_root }}/conf:/opt/youtrack/conf
+    {{ youtrack_image }} configure {{ youtrack_configure_base_args }} {{ youtrack_configure_jvm_args }}
+  when: youtrack_configure_wanted | bool and youtrack_configure_single_call | bool
+  changed_when: true
+
+- name: Run configure --base-url
+  ansible.builtin.command: >-
+    docker run --rm -v {{ youtrack_root }}/conf:/opt/youtrack/conf
+    {{ youtrack_image }} configure {{ youtrack_configure_base_args }}
+  when: youtrack_configure_wanted | bool and not youtrack_configure_single_call | bool
+  changed_when: true
+
+- name: Run configure with the JVM options
+  ansible.builtin.command: >-
+    docker run --rm -v {{ youtrack_root }}/conf:/opt/youtrack/conf
+    {{ youtrack_image }} configure {{ youtrack_configure_jvm_args }}
+  when: youtrack_configure_wanted | bool and not youtrack_configure_single_call | bool
+  changed_when: true
+
+- name: Write the configure stamp
+  ansible.builtin.copy:
+    dest: "{{ youtrack_root }}/conf/.homelab-configure-args"
+    content: "{{ youtrack_configure_base_args }} {{ youtrack_configure_jvm_args }}\n"
+    owner: "{{ youtrack_uid }}"
+    group: "{{ youtrack_gid }}"
+    mode: "0640"
+  when: youtrack_configure_wanted | bool

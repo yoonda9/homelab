@@ -9,3 +9,6 @@
 
 - name: Render the compose file
   ansible.builtin.import_tasks: compose.yml
+
+- name: Apply configure arguments before the first start
+  ansible.builtin.import_tasks: configure.yml

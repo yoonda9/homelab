@@ -41,6 +41,7 @@ def test_every_variable_in_defaults() -> bool:
         "youtrack_base_url", "youtrack_listen_port", "youtrack_jvm_options",
         "youtrack_stop_grace", "youtrack_allow_upgrade",
         "youtrack_upgrade_backup_max_age_min", "vm_harden_needrestart_exclude",
+        "youtrack_configure_single_call",
     ]
     missing = [n for n in names if _default(n) is None]
     return _report(not missing, f"defaults/main.yml defines every §5.2 variable (missing: {missing})")
@@ -147,6 +148,35 @@ def test_main_order_so_far() -> bool:
     order = ["dirs", "upgrade_guard", "compose", "configure", "run"]
     ok = names == [n for n in order if n in names] and names[:2] == ["dirs", "upgrade_guard"]
     return _report(ok, f"main.yml imports tasks in design order (got {names})")
+
+
+def test_configure_task() -> bool:
+    t = _read("tasks/configure.yml")
+    main = _read("tasks/main.yml")
+    checks = {
+        "stamp under conf/": "{{ youtrack_root }}/conf/.homelab-configure-args" in t,
+        "stamp not at root": not re.search(r"\{\{ youtrack_root \}\}/\.homelab-configure-args", t),
+        "jvmoptions trigger": "{{ youtrack_root }}/conf/youtrack.jvmoptions" in t,
+        "base url arg": "--base-url={{ youtrack_base_url }}" in t,
+        "both -J via var": "youtrack_jvm_options" in t and "-J" in t,
+        "runs the pinned image": "docker run --rm" in t and "{{ youtrack_root }}/conf:/opt/youtrack/conf" in t and "{{ youtrack_image }}" in t and " configure" in t,
+        "two-call switch": "youtrack_configure_single_call" in t,
+        "graceful stop": "compose.yml stop -t {{ youtrack_stop_grace" in t and not re.search(r"docker\s+(kill|rm\s+-f)", t),
+        "stamp written": "copy:" in t or "ansible.builtin.copy" in t,
+        "wired": bool(re.search(r"import_tasks:\s*configure\.yml", main)),
+        "switch default false": (_default("youtrack_configure_single_call") or "") == "false",
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"configure.yml matches design 4.4 row 4 (failing: {bad})")
+
+
+def test_no_ungraceful_docker_stop() -> bool:
+    bad = []
+    for f in sorted((ROLE / "tasks").glob("*.yml")):
+        for line in f.read_text().splitlines():
+            if re.search(r"docker\s+stop\b", line) and "-t 60" not in line and "-t {{" not in line:
+                bad.append(f"{f.name}: {line.strip()}")
+    return _report(not bad, f"no docker stop without -t 60 (bad: {bad})")
 
 
 def main() -> int:
