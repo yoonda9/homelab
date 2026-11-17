@@ -3,7 +3,7 @@
 Text-parsed (stdlib only): the `gitlab_runners` map in tofu/locals.tf drives a
 `for_each` call of modules/dev_vm in tofu/main.tf, with `node` a per-entry
 field, vmid 120 and 192.168.1.120/24, the operator-keys precondition present,
-and every Proxmox firewall resource confined to gitlab_runner_firewall.tf (stage-gated). The root
+and every runner firewall resource confined to gitlab_runner_firewall.tf (stage-gated). The root
 `gitlab_runners` output (ipv4 + vm_id per VM) feeds inventory generation.
 """
 
@@ -101,14 +101,17 @@ def test_keys_precondition() -> bool:
 
 
 def test_no_firewall_resource_before_stage_gate() -> bool:
+    """The runner's firewall resources (runner map / runner stage) live only in gitlab_runner_firewall.tf."""
     bad = []
     for f in sorted(TOFU.glob("*.tf")):
-        for m in re.finditer(r'resource\s+"(proxmox_(?:virtual_environment_)?[a-z_]*firewall[a-z_]*)"', f.read_text()):
-            if f.name != "gitlab_runner_firewall.tf":
+        text = f.read_text()
+        for m in re.finditer(r'resource\s+"(proxmox_(?:virtual_environment_)?[a-z_]*firewall[a-z_]*)"\s+"[^"]+"\s*\{', text):
+            body = _block(text[m.start():], r"resource[^{]*")
+            if f.name != "gitlab_runner_firewall.tf" and re.search(r"local\.gitlab_runners\b|gitlab_runner_firewall_stage", body):
                 bad.append(f"{f.name}:{m.group(1)}")
     # Gate 2506 retired the datacenter switch; the per-VM rules are what the file must hold.
-    present = "proxmox_virtual_environment_firewall_rules" in (TOFU / "gitlab_runner_firewall.tf").read_text()
-    return _report(not bad and present, f"Proxmox firewall resources live only in gitlab_runner_firewall.tf, which holds them (stray={bad}); gating is test_gitlab_runner_firewall_shape")
+    present = re.search(r'resource\s+"proxmox_virtual_environment_firewall_rules"\s+"vm"', (TOFU / "gitlab_runner_firewall.tf").read_text()) is not None
+    return _report(not bad and present, f"runner firewall resources live only in gitlab_runner_firewall.tf, which holds rules.vm (stray={bad}); gating is test_gitlab_runner_firewall_shape")
 
 
 def test_root_output() -> bool:

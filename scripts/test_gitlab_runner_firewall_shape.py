@@ -7,6 +7,12 @@ variable by count/for_each. Gate 2506 (2026-11-10) found pve's datacenter and no
 firewalls already on, so the per-VM objects are live at stage 1 and the old
 stage-2 singletons (datacenter input ACCEPT, node firewall off) are retired: no
 resource anywhere under tofu/ may be a pve-wide firewall switch.
+
+The census, stage-0 and stage-semantics claims are scoped to the runner's own file,
+gitlab_runner_firewall.tf (the YouTrack VM's firewall lives in youtrack_firewall.tf
+with its own guard, test_youtrack_tofu_shape.py); a separate claim requires that
+every firewall resource gated on the runner stage or iterating local.gitlab_runners
+lives in that file. The pve-wide claims (cluster, node) stay repo-wide.
 `dev_vm`'s `firewall` input still defaults to false.
 """
 
@@ -17,6 +23,7 @@ import sys
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOFU = REPO_ROOT / "tofu"
 STAGE = "gitlab_runner_firewall_stage"
+RUNNER_FILE = "gitlab_runner_firewall.tf"
 # resource types that are the datacenter-wide switch (retired with stage 2)
 SWITCH_TYPES = {
     "proxmox_virtual_environment_cluster_firewall",
@@ -57,9 +64,11 @@ def _variable(files: dict) -> str:
 
 
 def census(files: dict) -> list:
-    """(file, type, name, body) for every firewall resource at the root."""
+    """(file, type, name, body) for every firewall resource in the runner's own file."""
     out = []
     for fname, text in files.items():
+        if fname != RUNNER_FILE:
+            continue
         for m in FIREWALL_TYPE.finditer(text):
             out.append((fname, m.group(1), m.group(2), _block_at(text, m.end())))
     return out
@@ -93,6 +102,19 @@ def check_stage0_empty(files: dict) -> bool:
            if not re.search(r"var\." + STAGE + r"\s*>=\s*1\b", body)]
     return _report(bool(entries) and not bad and check_census(files),
                    f"stage 0 (rollback) instantiates no firewall resources (bad={bad})")
+
+
+def check_runner_resources_in_own_file(files: dict) -> bool:
+    """Every firewall resource gated on the runner stage / iterating the runner map lives in RUNNER_FILE."""
+    stray = []
+    for fname, text in files.items():
+        if fname == RUNNER_FILE:
+            continue
+        for m in FIREWALL_TYPE.finditer(text):
+            body = _block_at(text, m.end())
+            if re.search(r"var\." + STAGE + r"\b|local\.gitlab_runners\b", body):
+                stray.append(f"{fname}:{m.group(1)}.{m.group(2)}")
+    return _report(not stray, f"runner-gated firewall resources live only in {RUNNER_FILE} (stray={stray})")
 
 
 def check_dev_vm_default() -> bool:
@@ -185,6 +207,7 @@ def main() -> int:
     results = [
         check_variable(files),
         check_census(files),
+        check_runner_resources_in_own_file(files),
         check_stage0_empty(files),
         check_dev_vm_default(),
         check_cluster_pins(files),
