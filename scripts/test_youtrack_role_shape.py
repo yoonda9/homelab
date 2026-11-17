@@ -197,6 +197,14 @@ def test_no_ungraceful_docker_stop() -> bool:
     return _report(not bad, f"no docker stop without -t 60 (bad: {bad})")
 
 
+def test_listen_port_equals_firewall_dport() -> bool:
+    port = _default("youtrack_listen_port")
+    fw = (REPO_ROOT / "tofu" / "youtrack_firewall.tf").read_text()
+    m = re.search(r'dport\s*=\s*"(\d+)"\s*\n\s*comment\s*=\s*"youtrack from traefik', fw)
+    return _report(bool(port) and bool(m) and m.group(1) == port,
+                   f"youtrack_listen_port ({port}) equals the traefik ingress dport in youtrack_firewall.tf ({m and m.group(1)})")
+
+
 def main() -> int:
     results = [fn() for name, fn in sorted(globals().items()) if name.startswith("test_") and callable(fn)]
     passed = sum(results)
