@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Proxmox dev-VM template pipeline (Packer + OpenTofu)"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["pyyaml==6.0.3"]
 
 [dependency-groups]
 dev = ["pytest>=8"]
