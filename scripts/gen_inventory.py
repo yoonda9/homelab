@@ -31,6 +31,10 @@ ANSIBLE_USER = "root"
 RUNNER_NAME = "gitlab-runner-pve"
 RUNNER_FALLBACK_IP = "192.168.1.120"
 RUNNER_USER = "user"
+# The YouTrack VM is the same shape (cloud-init `user` + become); .112 is static
+# and outside the DHCP pool, mirrored by tofu/locals.tf's youtrack entry.
+YOUTRACK_NAME = "youtrack-pve"
+YOUTRACK_FALLBACK_IP = "192.168.1.112"
 
 
 def tofu_outputs() -> dict:
@@ -65,22 +69,26 @@ def render(outputs: dict) -> str:
         plex_ipv4 = PLEX_FALLBACK_IP
         plex_comment = "  # tofu output had no live IP yet; static design fallback"
 
-    # gitlab_runners output: {name: {ipv4, vm_id}}; empty/absent -> the one
-    # static design host so the group always exists.
-    runners = value("gitlab_runners") or {RUNNER_NAME: {}}
-    runner_hosts = ""
-    for runner, facts in runners.items():
-        ip = (facts or {}).get("ipv4")
-        comment = ""
-        if not ip:
-            ip = RUNNER_FALLBACK_IP
-            comment = "  # tofu output had no IP yet; static design fallback"
-        runner_hosts += (
-            f"        {runner}:\n"
-            f"          ansible_host: {ip}{comment}\n"
-            f"          ansible_user: {RUNNER_USER}\n"
-            "          ansible_become: true\n"
-        )
+    # gitlab_runners / youtrack outputs: {name: {ipv4, vm_id}}; empty/absent ->
+    # the one static design host so the group always exists.
+    def vm_hosts(key, default_name, fallback_ip):
+        hosts = ""
+        for vm, facts in (value(key) or {default_name: {}}).items():
+            ip = (facts or {}).get("ipv4")
+            comment = ""
+            if not ip:
+                ip = fallback_ip
+                comment = "  # tofu output had no IP yet; static design fallback"
+            hosts += (
+                f"        {vm}:\n"
+                f"          ansible_host: {ip}{comment}\n"
+                f"          ansible_user: {RUNNER_USER}\n"
+                "          ansible_become: true\n"
+            )
+        return hosts
+
+    runner_hosts = vm_hosts("gitlab_runners", RUNNER_NAME, RUNNER_FALLBACK_IP)
+    youtrack_hosts = vm_hosts("youtrack", YOUTRACK_NAME, YOUTRACK_FALLBACK_IP)
 
     return (
         "---\n"
@@ -101,6 +109,9 @@ def render(outputs: dict) -> str:
         "    gitlab_runner:\n"
         "      hosts:\n"
         f"{runner_hosts}"
+        "    youtrack:\n"
+        "      hosts:\n"
+        f"{youtrack_hosts}"
     )
 
 

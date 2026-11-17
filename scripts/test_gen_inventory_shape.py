@@ -28,6 +28,24 @@ LEGACY = (
     "          ansible_user: root\n"
 )
 
+# The gitlab_runner block as rendered with no output (static fallback).
+RUNNER = (
+    "    gitlab_runner:\n"
+    "      hosts:\n"
+    "        gitlab-runner-pve:\n"
+    "          ansible_host: 192.168.1.120  # tofu output had no IP yet; static design fallback\n"
+    "          ansible_user: user\n"
+    "          ansible_become: true\n"
+)
+YOUTRACK = (
+    "    youtrack:\n"
+    "      hosts:\n"
+    "        youtrack-pve:\n"
+    "          ansible_host: 192.168.1.112  # tofu output had no IP yet; static design fallback\n"
+    "          ansible_user: user\n"
+    "          ansible_become: true\n"
+)
+
 
 def _render(outputs: dict) -> str:
     spec = importlib.util.spec_from_file_location("gen_inventory", GEN)
@@ -84,9 +102,52 @@ def test_legacy_groups_byte_identical() -> bool:
                    "docker_host and plex groups unchanged and precede gitlab_runner")
 
 
+def test_youtrack_from_output() -> bool:
+    out = _render({"youtrack": {"value": {"youtrack-pve": {"ipv4": "192.168.1.112", "vm_id": 112}}}})
+    want = (
+        "    youtrack:\n"
+        "      hosts:\n"
+        "        youtrack-pve:\n"
+        "          ansible_host: 192.168.1.112\n"
+        "          ansible_user: user\n"
+        "          ansible_become: true\n"
+    )
+    return _report(want in out, "youtrack group renders youtrack-pve from the output")
+
+
+def test_youtrack_static_fallback() -> bool:
+    return _report(YOUTRACK in _render({}), "no output -> youtrack-pve at static 192.168.1.112")
+
+
+def test_youtrack_null_ip_falls_back() -> bool:
+    out = _render({"youtrack": {"value": {"youtrack-pve": {"ipv4": None, "vm_id": 112}}}})
+    return _report(YOUTRACK in out, "null ipv4 in the youtrack output falls back to .112")
+
+
+def test_youtrack_after_legacy_and_runner() -> bool:
+    out = _render({})
+    ok = (LEGACY in out and RUNNER in out and YOUTRACK in out
+          and out.index(LEGACY) < out.index(RUNNER) < out.index(YOUTRACK))
+    return _report(ok, "docker_host/plex and gitlab_runner blocks unchanged and precede youtrack")
+
+
+def test_fallback_matches_locals_tf() -> bool:
+    import re
+    locals_tf = (REPO_ROOT / "tofu" / "locals.tf").read_text()
+    m = re.search(r'"youtrack-pve"\s*=\s*\{[^}]*?ip_cidr\s*=\s*"([0-9.]+)/\d+"', locals_tf)
+    spec = importlib.util.spec_from_file_location("gen_inventory", GEN)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return _report(bool(m) and m.group(1) == mod.YOUTRACK_FALLBACK_IP,
+                   f"YOUTRACK_FALLBACK_IP equals the ip in tofu/locals.tf ({m and m.group(1)})")
+
+
 def main() -> int:
     results = [test_group_from_output(), test_static_fallback(),
-               test_null_ip_falls_back(), test_legacy_groups_byte_identical()]
+               test_null_ip_falls_back(), test_legacy_groups_byte_identical(),
+               test_youtrack_from_output(), test_youtrack_static_fallback(),
+               test_youtrack_null_ip_falls_back(), test_youtrack_after_legacy_and_runner(),
+               test_fallback_matches_locals_tf()]
     total, passed = len(results), sum(results)
     if passed == total:
         print(f"PASS: {passed}/{total}")
