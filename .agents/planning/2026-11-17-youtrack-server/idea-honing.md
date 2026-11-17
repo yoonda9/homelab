@@ -350,3 +350,18 @@ This supersedes the parts of Q1, Q5, Q6 and Q16 that assumed two people:
   - the tailnet grant
 - Q6's decision (they join the tailnet, limited to `192.168.1.111:443`) stands as the plan **for when** they join.
 - Their onboarding is the guarded runbook procedure "Add the second person" (design §4.9 item 6), written in plan Step 11 and run only if they join.
+
+## Confirmations (2026-11-17)
+
+- The four design-review revisions listed in `summary.md` (the backup signal pulled instead of pushed with no `.111:443` egress; the bootstrap token never stored; vzdump keep-monthly 2 + hookscript; the agent account changes) are **confirmed** by the user ("1. ok").
+- `192.168.1.112` is free and outside the router's DHCP pool: **confirmed** by the user ("2. confirmed"). This closes the checkpoint assumption above and the Step 1 precondition.
+
+## User directive (2026-11-17): defer backups
+
+> "Actually, let's defer backups"
+
+Two follow-up questions settled the scope:
+- **Should YouTrack's own built-in daily backup still be switched on?** → **"Keep built-in daily"**. YouTrack's in-app archive (daily at 02:00, keep 7, on VM 112's own disk) stays in scope. The bootstrap sets it, and the upgrade guard relies on it.
+- **Should YouTrack be allowed to go live before the deferred backup work is done?** → **"Can go live without"**. Running live on the in-app archives alone is recorded as an accepted risk.
+
+This supersedes Q9's L1 (weekly vzdump to `/tank`), the backup monitoring from Q10 and its design-review revisions (pull metric, vzdump hookscript, keep-monthly), and the restore drill in Q16's X5. They are kept, as designed, in design Appendix G for a later backup phase that will be planned on its own. X5 becomes "the in-app schedule is set and the first archive passes `tar -tzf`". Interim mitigations: a monthly check of *Database Backup*, and a by-hand off-VM copy before risky changes.

@@ -1,6 +1,6 @@
 # Detailed Design: YouTrack Server on VM 112
 
-Status: **revision 2** (2026-11-17), after four fresh-context reviews: traceability, repo fit, security and operations, and a vendor fact-check. The changes and their reasons are in Appendix F. Branch: `youtrack-eval`.
+Status: **revision 3** (2026-11-17). Revision 2 followed four fresh-context reviews (traceability, repo fit, security and operations, vendor fact-check); revision 3 makes the second person optional and **defers backups** beyond YouTrack's built-in daily archive (Appendix G). The changes and their reasons are in Appendix F. Branch: `youtrack-eval`.
 
 Sources:
 - `rough-idea.md`
@@ -26,7 +26,7 @@ We are deploying JetBrains **YouTrack Server 2026.2** (free plan, 10 users or fe
 
 YouTrack's own login is delegated to Cloudflare Access acting as an OIDC identity provider.
 
-**Containment.** VM 112 can reach the internet but **no LAN host** apart from the router's DNS. Health is **pulled** by CT 111 rather than pushed from VM 112, so VM 112 holds no monitoring credential and has no path into CT 111's internal services.
+**Containment.** VM 112 can reach the internet but **no LAN host** apart from the router's DNS. Monitoring is **pulled** by CT 111 (Uptime-Kuma polls VM 112), so VM 112 holds no monitoring credential and has no path into CT 111's internal services.
 
 **How it's built.** It reuses the repo's VM recipe from the gitlab-runner work (VM 120):
 - OpenTofu `dev_vm` module with a static IP and operator keys, plus a Proxmox VM firewall
@@ -38,9 +38,9 @@ YouTrack's own login is delegated to Cloudflare Access acting as an OIDC identit
 It adds:
 - a shared VM hardening role
 - a small idempotent REST bootstrap for in-app configuration
-- a pull-based backup-health metric
-- a staged restore-drill VM
 - a runbook
+
+**Backups are deferred** (user directive, 2026-11-17). Only YouTrack's built-in daily archive, kept on VM 112's own disk, is in scope. The off-VM copy, backup-health alerting and the restore drill are designed in Appendix G but not scheduled, and go-live doesn't wait for them.
 
 ## 2. Detailed requirements
 
@@ -50,7 +50,7 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
 - **R1.1** VM 112 at `192.168.1.112/24` on node `pve`, cloned from `pkr-ubuntu26` (9100) through `tofu/modules/dev_vm`.
   - It has the operator's SSH keys and a static IP, and is sized **2 vCPU / 4 GB RAM / 40 GB** on `local-lvm`.
   - All values live in a `locals` map keyed **`youtrack-pve`**, so the host name differs from the `youtrack` group, as with `gitlab-runner-pve`.
-  - The operator confirms `.112` is free and outside DHCP.
+  - `.112` is free and outside DHCP (confirmed by the operator, 2026-11-17).
 
   [rough idea, Q11]
 - **R1.2** Docker Engine from Docker's official apt repo, through `geerlingguy.docker`, with the runner's parameters including `docker_restart_handler_state: started`. YouTrack runs from `jetbrains/youtrack:2026.2.19840@sha256:3415da5636d31531cb6878306aabb2ecd11a922d5c2f3c3188ac77095a22498a`: one pin, never floating. [Q15]
@@ -86,7 +86,7 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
 - **R2.4** There is no public router, no `/mcp` or `/api` Service Auth app, and no claude.ai connector. [Q1, Q6, Q8]
 - **R2.5** Traefik routes `Host(youtrack.yoonnation.com)` to `http://192.168.1.112:8080` with `internal-allowlist@file` and a new **`youtrack-headers`** middleware (`X-Frame-Options: SAMEORIGIN`, never DENY; HSTS; `X-Forwarded-Proto: https`). There is a `youtrack-web` twin on `:80` for the tunnel. [research reverse-proxy]
 - **R2.6** The Proxmox VM firewall on VM 112, with all eight options pinned (enabled, input DROP, output ACCEPT, macfilter, ipfilter, radv/dhcp/ndp off):
-  - **In:** `8080/tcp` and `9100/tcp` only from `192.168.1.111` (Traefik; Uptime-Kuma's metrics poll). `22/tcp` from `192.168.1.0/24`.
+  - **In:** `8080/tcp` only from `192.168.1.111` (Traefik, and Uptime-Kuma's liveness poll). `22/tcp` from `192.168.1.0/24`. The deferred backup phase would add `9100/tcp` from `.111` (Appendix G).
   - **Out:** internet allowed. DNS (udp/tcp 53) to `192.168.1.1` is the **only** LAN exception. DROP `10/8`, `172.16/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64/10`, `224/4`, `255.255.255.255` and `::/0`.
   - **Staged** by a variable. **Rollback (stage 0) stops YouTrack first**, because stage 0 removes all filtering.
   - WAN-IP hairpin (NAT loopback to the port-forwards) is measured as on VM 120 and closed the same way.
@@ -115,7 +115,7 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
   - It uses the operator's personal access token (`api`, `read_user`, `read_repository`, ≤365 d).
   - Processing is **"Add commits, ignore commands"**, and branch-name references are on. Commits **and MRs** attach.
   - Set up in the UI, followed by one *Import commits* catch-up, because LUMO is in use before the integration exists.
-  - The PAT is stored in YouTrack's database, so it is in every archive and vzdump (§5.5).
+  - The PAT is stored in YouTrack's database, so it is in every archive (and any future vzdump, §5.5).
 
   [Q2–Q4]
 - **R4.3** The runbook covers the yearly PAT rotation in every integration, and rotation **whenever an archive may have been exposed**. It's rehearsed once during the eval. [Q3, exit criteria]
@@ -142,20 +142,9 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
 
 ### 2.7 Backups and monitoring
 - **R7.1 L0:** YouTrack's in-app TAR.GZ backup, daily at 02:00 (Quartz `0 0 2 * * ?`), keeping 7, in `/srv/youtrack/backups`. The bootstrap sets it. [Q9, Q12]
-- **R7.2 L1:** a weekly Proxmox `vzdump` of VM 112 (snapshot, guest-agent fsfreeze, after 02:00).
-  - It goes to a **dedicated 0700 directory storage** on `/tank`, outside the Plex bind-mount trees.
-  - Retention: keep-last 2 + keep-monthly 2.
-  - A PVE vzdump hookscript pushes an Uptime-Kuma push monitor `youtrack-vzdump` (8 d) on success.
-
-  [Q9, revised]
-- **R7.3** **No offsite copy** (accepted risk, §8 E). [Q9]
-- **R7.4 Backup health (pull):** an hourly systemd timer on VM 112 runs `youtrack-backup-check`. It writes node-exporter textfile metrics: `youtrack_backup_ok` (1 only if the newest archive is under 26 h old, passes `tar -tzf`, is not still being written, and free disk is at least 2× its size) and `youtrack_backup_newest_age_seconds`.
-  - Uptime-Kuma on CT 111 polls `http://192.168.1.112:9100/metrics` with an HTTP-keyword monitor for `youtrack_backup_ok 1` (interval 10 min, **Retries 0**).
-  - DOWN comes within about 1 h of the check failing, so at most about 27 h after the last good archive.
-  - VM 112 holds no monitoring credential and needs no egress to CT 111.
-  - Invariant: monitor interval ≤ timer period ≪ max age.
-
-  [Q10, revised]
+- **R7.2–R7.4 Deferred** (user directive, 2026-11-17): the weekly vzdump to `/tank` (L1), the backup-health metric and its monitor, and any offsite copy.
+  - Their designs are kept intact in Appendix G for a later backup phase.
+  - Go-live doesn't wait for them. Running live on L0 alone is an accepted risk (§8 E). [Q9, Q10, revised]
 - **R7.5** YouTrack's SMTP stays disabled, so there is no outbound email. Hub email verification is off. [Q10]
 - **R7.6** An Uptime-Kuma HTTP liveness monitor on `http://192.168.1.112:8080/` (or `/api/config?fields=version` if that endpoint is unauthenticated). [design addition, approved at review, choice 5]
 - **R7.7** An Uptime-Kuma **Access-guard monitor**: `https://youtrack.yoonnation.com/` must answer a redirect to `*.cloudflareaccess.com`. A 200 means Access failed open. [revised]
@@ -187,7 +176,7 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
 
   During the eval, `just play-youtrack` and in-VM checks may run without asking. After go-live, `play-youtrack` is gated too.
 
-  Outside-console steps are always the operator's: Cloudflare, Tailscale, GitLab, the YouTrack wizard and admin UI, the PVE GUI and hookscript, Uptime-Kuma. [Q17]
+  Outside-console steps are always the operator's: Cloudflare, Tailscale, GitLab, the YouTrack wizard and admin UI, the PVE GUI, Uptime-Kuma. [Q17]
 
 ### 2.10 Exit criteria (eval passed → go-live decision) [Q16]
 **The second person is not a condition** (user directive, 2026-11-17). X1–X7 are proven with the operator alone. The second person's onboarding is the runbook's "Add the second person" procedure (§4.9 item 6), run if and when they join, before or after go-live. Go-live is the declaration only.
@@ -204,7 +193,7 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
    - a `LUMO-n` commit **and an MR** attach through webhook → Service Auth
    - the headers survive a YouTrack disable→enable (or the fallback is adopted)
    - the PAT rotation has been rehearsed
-5. **X5 Backups:** the backup-health and vzdump monitors are green. **One restore drill** on the staged drill VM succeeds, with its time recorded.
+5. **X5 Backups (L0 only):** the in-app schedule is set (`0 0 2 * * ?`, keep 7, TAR_GZ), and the first archive exists and passes `tar -tzf`. The off-VM copy, alerting and the restore drill are deferred (Appendix G) and aren't go-live conditions.
 6. **X6 Runbook:** `docs/runbooks/youtrack.md` is complete and guarded.
 7. **X7 Unverified:** everything in §8 D is measured and written back.
 
@@ -227,16 +216,11 @@ flowchart TB
     subgraph CT111["CT 111 docker-host .111"]
       CFD["cloudflared<br/>Protect with Access (JWT check)"]
       TR["Traefik v3<br/>websecure :443 router youtrack<br/>web :80 router youtrack-web (tunnel)"]
-      UK["Uptime-Kuma<br/>keyword :9100 · liveness :8080 · Access-guard · vzdump push"]
+      UK["Uptime-Kuma<br/>liveness :8080 · Access-guard"]
     end
-    subgraph VM112["VM 112 .112 · PVE fw: in 8080+9100 from .111, 22 from LAN · out: internet + DNS only"]
+    subgraph VM112["VM 112 .112 · PVE fw: in 8080 from .111, 22 from LAN · out: internet + DNS only"]
       YT["container youtrack<br/>jetbrains/youtrack:2026.2.19840 · uid 13001 · :8080"]
-      FS[("/srv/youtrack<br/>data · conf · logs · backups")]
-      NE["node-exporter :9100<br/>textfile: youtrack_backup_ok"]
-    end
-    subgraph PVE["pve host"]
-      VZ["vzdump weekly + hookscript"]
-      TANK[("/tank 0700 vzdump dir (RAID0 USB)")]
+      FS[("/srv/youtrack<br/>data · conf · logs · backups (daily, local)")]
     end
   end
   BR --> CFE
@@ -247,9 +231,7 @@ flowchart TB
   LT -- "split DNS → .111:443" --> TR
   TR -- "http://192.168.1.112:8080" --> YT
   YT --- FS
-  UK -- "poll :9100, :8080" --> VM112
-  VZ --> TANK
-  VZ -- "push on success" --> UK
+  UK -- "poll :8080" --> YT
   YT -- "egress: OIDC token/JWKS, gitlab.com API, update check" --> Internet
 ```
 
@@ -285,26 +267,24 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   subgraph Repo
-    LOC["tofu/locals.tf youtrack, youtrack_drill"]
+    LOC["tofu/locals.tf youtrack"]
     MAIN["tofu/main.tf modules + service_vm_operator_keys + moved"]
     FW["tofu/youtrack_firewall.tf (named resources, staged)"]
-    OUT["tofu/outputs.tf youtrack, youtrack_drill"]
+    OUT["tofu/outputs.tf youtrack"]
     GI["scripts/gen_inventory.py"]
     SITE["ansible/site.yml"]
     VH["roles/vm_harden (new, shared)"]
     GR["roles/gitlab_runner (adopts vm_harden late)"]
     YR["roles/youtrack (defaults hold all vars)"]
     GV["group_vars/youtrack: bootstrap YAML"]
-    GD["group_vars/youtrack_drill: drill flag"]
     DH["roles/docker_host dynamic.yml.j2 + defaults"]
     BS["scripts/youtrack_bootstrap.py"]
-    JF["justfile: play-youtrack, play-youtrack-drill, yt-bootstrap (*ARGS)"]
+    JF["justfile: play-youtrack, yt-bootstrap (*ARGS)"]
     RB["docs/runbooks/youtrack.md"]
   end
   H112["VM 112"]
   H120["VM 120"]
   H111["CT 111"]
-  HDR["drill VM (only during a drill)"]
   LOC --> MAIN
   LOC --> FW
   MAIN --> OUT
@@ -315,52 +295,40 @@ flowchart LR
   SITE --> GR
   SITE --> DH
   GV --> BS
-  GD --> YR
   JF --> SITE
   JF --> BS
   MAIN --> H112
-  MAIN --> HDR
   FW --> H112
-  FW --> HDR
   VH --> H112
   VH --> H120
   YR --> H112
-  YR --> HDR
   DH --> H111
   BS -->|REST over tailnet| H112
 ```
 
-### 3.4 Backup and restore data flow
+### 3.4 Backup and restore data flow (L0 only; the rest is deferred to Appendix G)
 
 ```mermaid
 flowchart LR
-  YT["YouTrack"] -- "02:00 daily, keep 7" --> BK["/srv/youtrack/backups/*.tar.gz"]
-  BK --> HC{"hourly check:<br/>newest < 26 h, tar -tzf ok,<br/>not being written, disk ≥ 2× size"}
-  HC -- yes --> M1["youtrack_backup_ok 1"]
-  HC -- no --> M0["youtrack_backup_ok 0"]
-  M1 --> NE["node-exporter :9100"]
-  M0 --> NE
-  NE -- "poll every 10 min, keyword" --> UK["Uptime-Kuma"]
-  VM["VM 112 disk"] -- "weekly vzdump after 02:00" --> T[("/tank 0700 dir, keep-last 2 + monthly 2")]
-  T -- "hookscript push" --> UK
-  subgraph Restore["Restore (drill VM, or VM 112 itself)"]
-    R1["stop YouTrack; MOVE data/ and conf/ aside; remove .deployed-image"] --> R2["stream archive into backups/ (13001)"]
+  YT["YouTrack"] -- "02:00 daily, keep 7" --> BK["/srv/youtrack/backups/*.tar.gz<br/>(VM 112 disk only)"]
+  BK -- "fresh, verified archive required" --> UG["upgrade guard"]
+  subgraph Restore["Restore (rollback for a failed upgrade)"]
+    R1["stop YouTrack; MOVE data/ and conf/ aside; remove .deployed-image"] --> R2["archive into backups/ (13001)"]
     R2 --> R3["run same-or-newer tag; wizard: Upgrade → select backup"]
     R3 --> R4["play re-applies configure (stamp lives in conf/, so it's gone)"]
     R4 --> R5["verify, then delete the moved-aside copies"]
   end
-  BK -. "ssh sudo cat | ssh sudo tee" .-> R2
-  T -. "qmrestore --unique, NIC link_down, new vmid only" .-> R1
+  BK -.-> R2
 ```
 
 ## 4. Components and interfaces
 
 ### 4.1 OpenTofu: VM 112 and its firewall
-- **`tofu/locals.tf`:** `youtrack = { "youtrack-pve" = { node = "pve", vm_id = 112, ip_cidr = "192.168.1.112/24", cores = 2, memory_mb = 4096, disk_gb = 40 } }`, plus `youtrack_drill = {}` (§4.7a).
+- **`tofu/locals.tf`:** `youtrack = { "youtrack-pve" = { node = "pve", vm_id = 112, ip_cidr = "192.168.1.112/24", cores = 2, memory_mb = 4096, disk_gb = 40 } }`. (The deferred drill map is in Appendix G.)
 - **`tofu/main.tf`:**
   - `module "youtrack" { for_each = local.youtrack; source = "./modules/dev_vm"; … }`, with the same arguments as `gitlab_runner`. `dev_vm` accepts all of them and exposes `ipv4_configured`/`vm_id`.
-  - The operator-keys precondition `terraform_data.gitlab_runner_operator_keys` is **renamed** to `terraform_data.service_vm_operator_keys`, with a generic error message. A **`moved {}` block** keeps state, so `tofu plan` shows no destroy/create. `gitlab_runner`, `youtrack` and `youtrack_drill` all `depends_on` it. `test_gitlab_runner_tofu_shape.py`'s name pin is re-pointed in the same commit.
-- **`tofu/outputs.tf`:** `youtrack` and `youtrack_drill`, each `{ for k, m in module.X : k => { ipv4 = m.ipv4_configured, vm_id = m.vm_id } }`.
+  - The operator-keys precondition `terraform_data.gitlab_runner_operator_keys` is **renamed** to `terraform_data.service_vm_operator_keys`, with a generic error message. A **`moved {}` block** keeps state, so `tofu plan` shows no destroy/create. `gitlab_runner` and `youtrack` both `depends_on` it. `test_gitlab_runner_tofu_shape.py`'s name pin is re-pointed in the same commit.
+- **`tofu/outputs.tf`:** `youtrack` = `{ for k, m in module.youtrack : k => { ipv4 = m.ipv4_configured, vm_id = m.vm_id } }`.
 - **`tofu/youtrack_firewall.tf`:** `variable "youtrack_firewall_stage"` (0|1, default 1). **Resource names are distinct from the runner's** generic `ipfilter`/`vm`, which stay untouched so VM 120's state and `runner-reimage` don't move.
   - `proxmox_virtual_environment_firewall_ipset.youtrack_ipfilter`
   - `proxmox_virtual_environment_firewall_options.youtrack`: all eight options
@@ -368,8 +336,7 @@ flowchart LR
     - out ACCEPT udp/tcp 53 → `192.168.1.1`
     - out DROP `10/8`, `172.16/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64/10`, `224/4`, `255.255.255.255`, `::/0`
     - in ACCEPT tcp 22 from `192.168.1.0/24`
-    - in ACCEPT tcp 8080,9100 from `192.168.1.111`
-  - The drill resources (`youtrack_drill_*`) are in §4.7a.
+    - in ACCEPT tcp 8080 from `192.168.1.111`
   - No datacenter or node firewall resource.
 - **Runner guards, scoped (polarity kept):** today `test_gitlab_runner_firewall_shape.py` reads every root `*.tf` and requires every firewall resource to be gated on the runner stage. `test_gitlab_runner_tofu_shape.py` requires every firewall resource to sit in `gitlab_runner_firewall.tf`.
   - Both are **narrowed to their subject**: the runner's resources, in the runner's file.
@@ -377,9 +344,7 @@ flowchart LR
   - The YouTrack guard asserts the symmetric claims for its own file.
 
 ### 4.2 Inventory
-- **`scripts/gen_inventory.py`:**
-  - a `youtrack` group with host `youtrack-pve` (`ansible_user: user`, become, static fallback `192.168.1.112`)
-  - a `youtrack_drill` group rendered **from the output only, with no fallback**, so it has no hosts when the map is empty
+- **`scripts/gen_inventory.py`:** a `youtrack` group with host `youtrack-pve` (`ansible_user: user`, become, static fallback `192.168.1.112`).
 
   The inventory is regenerated only **after** the apply that creates a host. Otherwise every unrestricted `just play` reports the host unreachable.
 
@@ -395,12 +360,12 @@ flowchart LR
   - Its drop-in differs from `vm_harden`'s only in the comment line. `just play-runner --check --diff` must show **exactly that line** before applying (sshd restarts once). A second run must show `changed=0`.
   - Guard checks that read `gitlab_runner/tasks/harden.yml`, and the role-order check, are re-pointed in the same commit.
 - **Wiring:** `site.yml` VM plays list `vm_harden` before their own role.
-- **Accepted window:** between `tofu apply` and the first converged play, VM 112 accepts the template's password SSH from the LAN, as VM 120 did. The drill VM closes that window (§4.7a).
+- **Accepted window:** between `tofu apply` and the first converged play, VM 112 accepts the template's password SSH from the LAN, as VM 120 did.
 
 ### 4.4 Ansible: `youtrack` role
-- **`site.yml` plays:** `hosts: youtrack` and `hosts: youtrack_drill`, both `become: true`, `roles: [vm_harden, youtrack]`.
+- **`site.yml` play:** `hosts: youtrack`, `become: true`, `roles: [vm_harden, youtrack]`.
 - **`meta/main.yml`:** depends on `geerlingguy.docker` with the runner's parameters: `docker_packages_state: present`, `docker_daemon_options: {}`, `docker_restart_handler_state: started`, `docker_users: []`.
-- **Every variable is a role default (§5.2),** so drill hosts inherit them. Group vars hold only `youtrack_bootstrap` (group `youtrack`) and `youtrack_drill: true` (group `youtrack_drill`).
+- **Every variable is a role default (§5.2).** Group vars hold only `youtrack_bootstrap`. Keeping the variables in defaults also lets the deferred drill group (Appendix G) reuse the role.
 
 | Order | Task file | Does | Idempotence |
 |---|---|---|---|
@@ -409,10 +374,11 @@ flowchart LR
 | 3 | `compose.yml` | Renders `/srv/youtrack/compose.yml` (§5.3) | template |
 | 4 | `configure.yml` | Compares the rendered configure argument list with the stamp **`/srv/youtrack/conf/.homelab-configure-args`**. Also treats a missing `conf/youtrack.jvmoptions` as a mismatch. A restore empties `conf/`, so configure re-runs. On mismatch: graceful stop (`docker exec youtrack stop`, or compose stop with the 60 s grace), then `docker run --rm -v /srv/youtrack/conf:/opt/youtrack/conf <pin> configure …` (one invocation for `--base-url` and one for the `-J` options if one combined call isn't accepted, §8 D), then write the stamp. Runs before the first start. | stamp compare |
 | 5 | `run.yml` | `docker compose -f /srv/youtrack/compose.yml up -d` when the container is missing, **not `State.Running`**, or its image/config differs. Then wait for 200/302/401 on `127.0.0.1:8080`, then write `.deployed-image` = the pin. | guarded `command` (the repo's no-`community.docker` convention) |
-| 6 | `health.yml` | Installs `prometheus-node-exporter` (Ubuntu apt) with the textfile collector directory, `/usr/local/sbin/youtrack-backup-check` and `youtrack-backup-check.{service,timer}` (hourly). Skipped when `youtrack_drill`. | package/template/systemd state |
 
-- **Configure arguments:** `--base-url={{ youtrack_base_url }}`, `-J-Ddisable.configuration.wizard.on.upgrade=true` and `-J-Djetbrains.hub.auth.login.throttling.enabled=true`. A drill adds `-J-Djetbrains.youtrack.dumbMode=true`. Heap stays at the default.
-- **Interfaces:** `:8080` (YouTrack) and `:9100` (node-exporter) on the NIC, reachable only from .111 (R2.6). No credentials on the VM.
+A sixth task, `health.yml` (backup-health metric), is deferred (Appendix G).
+
+- **Configure arguments:** `--base-url={{ youtrack_base_url }}`, `-J-Ddisable.configuration.wizard.on.upgrade=true` and `-J-Djetbrains.hub.auth.login.throttling.enabled=true`. Heap stays at the default.
+- **Interfaces:** `:8080` on the NIC, reachable only from .111 (R2.6). No credentials on the VM.
 
 ### 4.5 CT 111: Traefik route (operator gate)
 - **`roles/docker_host/defaults/main.yml`:** `docker_host_youtrack_url: "http://192.168.1.112:8080"`, beside `docker_host_plex_url` (`defaults/main.yml:74`).
@@ -459,39 +425,21 @@ flowchart LR
 | C6 | YouTrack admin | OIDC module (C2 values, attribute mapping incl. email-verified, *User creation* **off**). Hub registration **off**, throttling **on**, email verification **off**, SMTP left **disabled**. Create the operator's human account (email = the Access email, random discarded password). The second person's is created by §4.9 item 6 if they join. Set "2FA Required" on `agents` only. |
 | C7 | YouTrack admin | Mint per-client `agent` tokens and put them straight into each client's secret store. The runbook's register holds names only. |
 | C8 | GitLab.com + YouTrack | PAT for the operator. VCS integration LUMO ↔ `lumologic/lumologic` (attach-only, branch refs on). Read the webhook URL. Add the C3 headers to the hook. Run *Import commits* once. Link integration on the project or group. |
-| C9 | PVE | A dedicated 0700 directory storage on `/tank` for backups (outside Plex's bind-mounted trees). Weekly vzdump job for VM 112 (snapshot, after 02:00, keep-last 2, keep-monthly 2). A hookscript that pushes the `youtrack-vzdump` monitor on `job-end` success. |
-| C10 | Uptime-Kuma | Keyword monitor `http://192.168.1.112:9100/metrics` contains `youtrack_backup_ok 1` (10 min, Retries 0). Liveness `http://192.168.1.112:8080/`. **Access-guard** `https://youtrack.yoonnation.com/` expects a 30x to `cloudflareaccess.com` (no follow). Push monitor `youtrack-vzdump` (8 d, Retries 0). |
+| C9 | PVE | **Deferred** (Appendix G): the vzdump storage, job and hookscript. |
+| C10 | Uptime-Kuma | Liveness `http://192.168.1.112:8080/` (or `/api/config?fields=version` if that's unauthenticated). **Access-guard** `https://youtrack.yoonnation.com/` expects a 30x to `cloudflareaccess.com` (no follow). The backup keyword and vzdump monitors are deferred (Appendix G). |
 
 ### 4.7a Restore-drill VM
-- **Tofu:**
-  - `local.youtrack_drill` is **empty in the committed tree**. For a drill the operator adds one entry (e.g. `youtrack-drill`, vmid 119, `192.168.1.119/24`, same size) and sets `drill_admin_cidr` (the operator box `/32`; required by validation whenever the map isn't empty).
-  - The drill's firewall resources (`*.youtrack_drill*`) are staged by `youtrack_drill_stage`:
-    - **`build`:** egress like VM 112 (internet yes, LAN no), so `common`, Docker and the image pull work.
-    - **`locked`:** egress DNS only.
-    - In both stages: in `22/8080` only from `drill_admin_cidr`, so neither the template's password SSH nor the restored copy is ever open to the LAN.
-- **Ansible:** group `youtrack_drill` (`youtrack_drill: true`) gives:
-  - base URL `http://<drill-ip>:8080`
-  - `-J-Djetbrains.youtrack.dumbMode=true` (no notifications or hook updates; VCS API calls and the update check are stopped by the `locked` egress instead)
-  - no `health.yml`
-- **Procedure:**
-  1. Add the entry and apply in `build`.
-  2. `just play-youtrack-drill` (runs `common` and `vm_harden` to completion).
-  3. Switch to `locked` and apply.
-  4. Stream the archive VM 112 → drill (`ssh 112 sudo cat <archive> | ssh drill sudo tee …`), so nothing lands on the laptop.
-  5. Wizard restore. Checks. Record the time.
-  6. Remove the entry and apply: the drill VM is destroyed.
-- **Guards:** the map is empty in the tree; the `locked` stage has no internet egress; ingress comes only from `drill_admin_cidr`; the drill group renders no hosts when the map is empty.
+**Deferred** to the backup phase (Appendix G.2).
 
 ### 4.8 `just` recipes
 - `play-youtrack *ARGS`: `ansible-playbook site.yml --limit youtrack {{ARGS}}`. Upgrades use `just play-youtrack -e youtrack_allow_upgrade=true`.
-- `play-youtrack-drill *ARGS`: `--limit youtrack_drill`.
 - `yt-bootstrap *ARGS: venv-sync`: `python scripts/youtrack_bootstrap.py {{ARGS}}`.
 
 ### 4.9 Runbook: `docs/runbooks/youtrack.md` (guarded sections)
 1. Architecture and gates, including that `play-youtrack` becomes gated after go-live.
 2. First install (tofu → inventory → play → CT 111 route → C1–C7 → bootstrap → C8–C10).
 3. Upgrade (backup now → bump pin → `just play-youtrack -e youtrack_allow_upgrade=true` → verify; rollback = restore into the old pin).
-4. Restore and the restore drill (§3.4, §4.7a; move aside, never delete first).
+4. Restore (§3.4; move aside, never delete first). This is the rollback path for a failed upgrade. A monthly check of *Administration > Database Backup* stands in for alerting until the deferred backup phase. The restore drill is deferred (Appendix G).
 5. Token rotation: the GitLab PAT (every integration; also after any possible archive exposure), the Cloudflare service token (+ webhook headers), agent tokens (revoke/mint), the bootstrap session token (mint, use, delete).
 6. Add a project. **Add the second person** (run only if they join, at any time, before or after go-live):
    1. their email in the C1 and C2 Allow policies
@@ -515,8 +463,8 @@ flowchart LR
 ## 5. Data models
 
 ### 5.1 Tofu entries
-- `local.youtrack`, `local.youtrack_drill`: `map(object({ node = string, vm_id = number, ip_cidr = string, cores = number, memory_mb = number, disk_gb = number }))`. `youtrack` has exactly one key, `youtrack-pve`; `youtrack_drill` is `{}` in the tree.
-- Variables: `youtrack_firewall_stage` (0|1, default 1), `youtrack_drill_stage` (`build`|`locked`, default `locked`), `drill_admin_cidr` (string, default `""`, required when the drill map isn't empty).
+- `local.youtrack`: `map(object({ node = string, vm_id = number, ip_cidr = string, cores = number, memory_mb = number, disk_gb = number }))`, with exactly one key, `youtrack-pve`.
+- Variable: `youtrack_firewall_stage` (0|1, default 1). The drill map and its variables are deferred (Appendix G).
 
 ### 5.2 Role defaults (`roles/youtrack/defaults/main.yml`)
 
@@ -525,15 +473,12 @@ flowchart LR
 | `youtrack_image` | `jetbrains/youtrack:2026.2.19840@sha256:3415da56…498a` | Single pin; a guard requires both the tag and the digest |
 | `youtrack_root` | `/srv/youtrack` | |
 | `youtrack_uid` / `youtrack_gid` | `13001` | |
-| `youtrack_base_url` | `https://youtrack.yoonnation.com` (drill: `http://<ip>:8080`) | Must equal the Traefik `Host()` |
+| `youtrack_base_url` | `https://youtrack.yoonnation.com` | Must equal the Traefik `Host()` |
 | `youtrack_listen_port` | `8080` | Must equal the firewall dport and `docker_host_youtrack_url` |
-| `youtrack_jvm_options` | `[-Ddisable.configuration.wizard.on.upgrade=true, -Djetbrains.hub.auth.login.throttling.enabled=true]` (+ dumbMode when drill) | Rendered as `-J…` |
+| `youtrack_jvm_options` | `[-Ddisable.configuration.wizard.on.upgrade=true, -Djetbrains.hub.auth.login.throttling.enabled=true]` | Rendered as `-J…` |
 | `youtrack_stop_grace` | `60s` | |
 | `youtrack_allow_upgrade` | `false` | Command line only |
 | `youtrack_upgrade_backup_max_age_min` | `60` | |
-| `youtrack_backup_max_age_h` | `26` | Health check |
-| `youtrack_backup_check_period` | `1h` | Timer; must be ≥ the Uptime-Kuma poll interval documented in the runbook |
-| `youtrack_drill` | `false` | `true` via `group_vars/youtrack_drill` |
 | `vm_harden_needrestart_exclude` | `[docker, containerd]` | Passed to `vm_harden` |
 
 ### 5.3 Compose service (rendered)
@@ -580,12 +525,12 @@ youtrack_bootstrap:
 One space after each colon: the gate's `yaml[colons]` rule rejects aligned values.
 
 ### 5.5 Secrets and where they live
-- **YouTrack's database**, and therefore **every archive and every vzdump**, contains:
+- **YouTrack's database**, and therefore **every archive** (and any vzdump of the deferred phase), contains:
   - the GitLab PAT (`api` scope on the operator's whole GitLab account)
   - the Cloudflare OIDC client secret
   - every user's credentials
 
-  Archives stay 13001-owned on VM 112. vzdumps go to the 0700 storage. Drill copies are streamed, never parked on a laptop. A suspected archive exposure triggers PAT and OIDC-secret rotation (runbook §5).
+  Archives stay 13001-owned on VM 112. A by-hand copy taken off the VM before a risky change goes into a root-only location and is deleted afterwards (vzdump and drill handling: Appendix G). A suspected archive exposure triggers PAT and OIDC-secret rotation (runbook §5).
 - **Vault** (`group_vars/all/vault.yml`): the break-glass admin's login, password and TOTP recovery codes. They aren't rendered anywhere. There's no agent password and no monitoring token.
 - **Never stored:** the bootstrap admin token (a session token, deleted after use), the `agent` password.
 - **Held only in their consoles or client secret stores:** the GitLab PAT, the Cloudflare OIDC secret and service token, agent tokens.
@@ -605,9 +550,8 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
 | Free plan lacks OIDC SaaS apps | C2 isn't offered | Fallback R3.2 (Google module). |
 | Webhook blocked (Access 302/403, expired service token, path mismatch) | GitLab *Recent events* non-2xx; hook auto-disabled after 4, permanently after 40 | Cloudflare token-expiry alert. Fix, then GitLab "Test" to re-enable, then *Import commits*. If headers don't survive: fallback `webHooksBaseUrl`. |
 | GitLab PAT expired | Expiry emails at 60/30/7 d | Rotation runbook (R4.3). |
-| Backup missing, corrupt, half-written, or disk short | `youtrack_backup_ok 0` → keyword monitor DOWN within about 1 h | Check `backups/`, disk, the Quartz cron; trigger a backup (UI/API). |
-| vzdump failed (incl. USB pool suspend) | No hookscript push → `youtrack-vzdump` DOWN after 8 d | `zpool clear` per the das-zfs runbook; rerun the job. |
-| Disk full on VM 112 | Health metric 0 (free-space condition); liveness | Grow the disk (gated tofu + guest resize); lower `filesToKeep`. |
+| Backup missing, corrupt or failing | **Not alerted** while alerting is deferred. The upgrade guard catches it at upgrade time; the runbook's monthly check of *Database Backup* catches it otherwise | Check `backups/`, disk, the Quartz cron; trigger a backup (UI/API). |
+| Disk full on VM 112 | Liveness monitor; YouTrack errors | Grow the disk (gated tofu + guest resize); lower `filesToKeep`. |
 | Upgrade breaks the instance | Readiness wait fails; app errors | Restore into the **old** pin (§3.4; move aside, remove `.deployed-image`). |
 | Pin edited by accident, reverted, or downgraded | `upgrade_guard.yml` fails **before** rendering or stopping | Bump deliberately with `youtrack_allow_upgrade=true` after a fresh, verified backup. Decreases are always refused. |
 | Container left stopped (failed play after configure) | `run.yml` sees not-Running | Starts it on the next play. |
@@ -616,7 +560,7 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
 | Firewall mis-rule | Traefik 502 / SSH refused | **Stop YouTrack**, then `youtrack_firewall_stage=0` (gated), fix, then stage 1. |
 | YouTrack calls its own base URL (resolves to Cloudflare) | Feature errors (§8 D) | If needed: `/etc/hosts` on VM 112 → `.111` would need a `.111:443` egress rule. That is a security trade-off to decide then, not by default. |
 | Bootstrap meets an unexpected object | Drift report, exit 2 | The operator decides in the UI; the script never deletes. |
-| Restored drill talks to the world | n/a (prevented) | `locked` egress + dumbMode. |
+| VM 112 disk lost or VM deleted | Liveness monitor | **Unrecoverable** while backups are deferred, because every archive is on that disk (§8 E). |
 
 ## 7. Testing strategy
 
@@ -628,11 +572,10 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
   - outputs
   - firewall resource **names** (distinct from the runner's), all eight options, and rule **cells pinned by identity** (DNS ACCEPT before the RFC1918 DROPs, link-local present, no `.111` egress)
   - stage gating, and no pve-wide firewall resource
-  - drill: map empty, `locked` has no internet egress, ingress only from `drill_admin_cidr`, validation requires the CIDR
 - **Runner guards narrowed** (`test_gitlab_runner_firewall_shape.py`, `test_gitlab_runner_tofu_shape.py`): each claim keeps its polarity, scoped to the runner's resources and file. Repo-wide pve-switch claims stay repo-wide.
 - **`test_vm_harden_shape.py`:** drop-in lines, `sshd -t` validation, cloud-init removal, the password lock, and the needrestart list rendering. **`test_gitlab_runner_role_shape.py` changes only in plan Step 10.**
 - **`test_youtrack_role_shape.py`:**
-  - **task order** dirs → upgrade_guard → compose → configure → run → health
+  - **task order** dirs → upgrade_guard → compose → configure → run
   - the image has tag + digest
   - dirs 13001/0750, no ACL
   - compose: grace 60s, bounded logs
@@ -641,11 +584,8 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
   - the guard refuses a decrease and requires age + `tar -tzf` + no partial file
   - no `docker stop` without `-t 60`
   - all variables in role defaults
-  - health: hourly timer and textfile metric names
-  - **cross-file equalities**: base-URL host = Traefik `Host()`, listen port = firewall dport = `docker_host_youtrack_url` port, VM IP = tofu `ip_cidr`, check period ≥ the runbook's poll interval
-- **Unit tests:**
-  - `youtrack-backup-check` against temp dirs: stale, corrupt, still-being-written and low-disk cases → metric 0; a fresh valid archive → 1
-  - `upgrade_guard` logic (version compare): equal → pass, older → fail, newer without allow → fail
+  - **cross-file equalities**: base-URL host = Traefik `Host()`, listen port = firewall dport = `docker_host_youtrack_url` port, VM IP = tofu `ip_cidr`
+- **Unit test:** `upgrade_guard` logic (version compare): equal → pass, older → fail, newer without allow → fail
 - **`test_youtrack_bootstrap.py`** against an in-process fake YouTrack (`http.server`):
   - the expected first-run POSTs
   - **zero POSTs on the second run**
@@ -655,7 +595,7 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
   - the agent password never written to stdout
   - `CHANGEME` or an empty token refused before any request
   - `--dry-run` writes nothing
-- **Extended:** `test_traefik_config_shape.py` (§4.5); `test_gen_inventory_shape.py` (the youtrack group with fallback, the drill group with none); `test_ansible_layout_shape.py`; `test_justfile_shape.py` (`*ARGS`, `venv-sync` dependency).
+- **Extended:** `test_traefik_config_shape.py` (§4.5); `test_gen_inventory_shape.py` (the youtrack group with fallback); `test_ansible_layout_shape.py`; `test_justfile_shape.py` (`*ARGS`, `venv-sync` dependency).
 - **`test_youtrack_runbook_shape.py`:** the §4.9 sections and the key commands; no literal `perm:` token anywhere in the repo.
 - **Mutation discipline:** every guard goes red against an artifact mutated so its claim is false. Mutants are restored from copied snapshots, never with `git checkout`.
 
@@ -665,17 +605,13 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
   - `curl -I` → a redirect to Access
   - the webhook path without a token → 403, and with the token from a non-GitLab IP → 403
   - `curl -6` to the WAN address → nothing
-  - from a LAN host other than .111: `nc 192.168.1.112 8080` and `9100` are filtered
+  - from a LAN host other than .111: `nc 192.168.1.112 8080` is filtered
   - from VM 112: `curl https://192.168.1.111` fails (egress), and the WAN-IP hairpin is measured
 - **Fail-closed drill:** temporarily remove the youtrack Access app → the guard monitor goes red, and the tunnel returns 403 (not YouTrack). Then restore it.
 - **Identity:** OIDC for the operator from all three paths. Break-glass with the Cloudflare team domain blocked. The phone app over Tailscale. The second person's checks are the last step of §4.9 item 6, run only if they join.
 - **Agents:** MCP `create_issue`, `update_issue`, `create_article`, `update_article`. DELETE on a **throwaway** issue → 403. History shows `agent`.
 - **GitLab:** a `LUMO-n` commit and MR attach. The disable→enable header test. The rotation rehearsal.
-- **Backups:**
-  - the metric goes to 1 after the first archive; `tar -tzf | head` is recorded
-  - a forced stale case → DOWN within about 1 h
-  - a vzdump push is received
-  - the restore drill on the staged VM, with its time recorded
+- **Backups (L0):** the first archive exists after 02:00. Record `tar -tzf | head`, its file mode, and whether it is written atomically (§8 D3). The deferred phase's live checks are in Appendix G.
 
 ## 8. Appendices
 
@@ -688,7 +624,7 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
 | File-provider Traefik route | Matches the Plex pattern; hot reload | Touches the large CT 111 guard file |
 | Cloudflare Access as OIDC IdP + Protect with Access | One identity/policy; fail-closed at origin | Depends on Cloudflare; free-plan availability Unverified |
 | PVE VM firewall, no LAN egress | Tamper-proof from inside; no lateral path into CT 111 | IP-based egress can't name CDN hosts |
-| Pull-based health (node-exporter textfile + keyword) | No credential or egress on VM 112; reusable by Prometheus later | Adds node-exporter and a 9100 in-rule |
+| Pull-based health (node-exporter textfile + keyword), **deferred** (Appendix G) | No credential or egress on VM 112; reusable by Prometheus later | Adds node-exporter and a 9100 in-rule |
 | Python REST bootstrap | No young dependencies; testable with a fake server | Our code to maintain |
 
 ### B. Research findings that shaped the design (summary)
@@ -741,14 +677,19 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
 15. The current tailnet ACL/subnet routes. Measured only if the second person joins (C4b); not part of X7.
 
 ### E. Accepted risks
-- **No offsite backup** (Q9). Adding offsite later is purely additive.
+- **Backups deferred; live may start on L0 alone** (user directive, 2026-11-17).
+  - The only copies are the 7 in-app archives on VM 112's own disk, so a VM-disk loss or a deleted VM loses everything.
+  - A failing backup isn't alerted (no email; alerting deferred). The upgrade guard catches it only at upgrade time.
+  - The restore procedure is untested until the deferred drill.
+  - Mitigations until the backup phase: the runbook's monthly check of *Database Backup*, and a by-hand copy of the newest archive off the VM before any risky change.
+  - Adding the Appendix G phase later is purely additive.
 - **No email** (Q10). Every alert depends on Uptime-Kuma, whose notification channel is Unverified, so DOWN may show only on its dashboard. It also shares CT 111 with Traefik.
-- **No disk encryption** (Q11). Archives and vzdumps hold the whole DB plus the GitLab PAT and the OIDC secret (§5.5).
+- **No disk encryption** (Q11). Archives hold the whole DB plus the GitLab PAT and the OIDC secret (§5.5).
 - **The password-SSH window** on VM 112 between `tofu apply` and the first converged play, from the LAN only (runner precedent).
 - **The webhook path is internet-reachable** for service-token holders from GitLab's IP ranges, then authenticated by YouTrack's hook secret.
 - **Observer-level reads are not granted**, but `Agent` still reads all of HOMELAB and LUMO.
 
-### F. Review log (2026-11-17, revision 2)
+### F. Review log (2026-11-17, revisions 2–3)
 Four fresh-context reviewers. Every finding below was verified against the files or vendor docs before being applied.
 
 | Source | Finding | Resolution |
@@ -783,4 +724,82 @@ Four fresh-context reviewers. Every finding below was verified against the files
 | Traceability | R2.7/R7.6 unsourced; R5.2 vs Observer mismatch | Sources labelled; R5.2 reconciled |
 | Fact-check | Contributor lacks Apply Commands Silently | Asserted absent, not removed (R5.2) |
 | Fact-check | Swimlanes likely writable; "no template" means default settings | §4.6 steps 6, 8; §8 D9 |
+| User (rev 3) | "Actually, let's defer backups". Follow-ups: keep YouTrack's built-in daily backup; go-live may happen without the deferred work | R7.1 stays. R7.2–R7.4, the drill (§4.7a), C9, the backup monitors in C10, the 9100 rule, `health.yml` and the drill tofu, inventory, recipe and tests move to Appendix G. X5 becomes L0-only. §3.4, §6 and §8 E are updated |
 | User (after review) | "Second person may never join — don't block on it, simply plan for it" | No step, exit criterion or go-live condition depends on them. Policies, group, seats and tailnet are sized to take them later. Onboarding is the guarded runbook procedure §4.9 item 6 (§1, R2.1, R2.2, R3.1, §2.10, C1, C2, C4b, C6, §5.4, §5.6, D15) |
+
+### G. Deferred: backup phase (designed, not scheduled)
+The user deferred backups after review (2026-11-17): "Actually, let's defer backups". YouTrack's built-in daily archive (R7.1) stays in scope. Everything below is kept as designed at revision 2, so a later backup phase can pick it up as a plan of its own. None of it is a go-live condition.
+
+**Pieces this phase would add back** to the main design:
+- **R2.6:** in-rule `9100/tcp` from `192.168.1.111`.
+- **§4.4:** task 6 `health.yml` (node-exporter + `youtrack-backup-check` timer, skipped on drill hosts) and its role defaults: `youtrack_backup_max_age_h: 26`, `youtrack_backup_check_period: 1h`, `youtrack_drill: false`, a drill `-J-Djetbrains.youtrack.dumbMode=true`, and a drill base URL `http://<ip>:8080`.
+- **§4.1, §4.2, §4.8:**
+  - `local.youtrack_drill` (empty in the tree), its module, output and firewall resources
+  - variables `youtrack_drill_stage`, `drill_admin_cidr`
+  - an inventory group with no fallback
+  - `play-youtrack-drill *ARGS`
+- **§4.7 console steps:**
+  - C9: the PVE storage, the vzdump job, the hookscript
+  - C10 additions: the keyword monitor on `:9100/metrics` (10 min, Retries 0), the `youtrack-vzdump` push monitor (8 d)
+- **§7 tests:** the check-script unit tests, drill guards, and health shape checks.
+- **X5:** monitors green and one restore drill with RTO recorded.
+- **Optional offsite** (research `backup-restore.md`): host pull + restic → B2. It's additive.
+
+#### G.1 Requirements as designed (formerly R7.2–R7.4)
+- **R7.2 L1:** a weekly Proxmox `vzdump` of VM 112 (snapshot, guest-agent fsfreeze, after 02:00).
+  - It goes to a **dedicated 0700 directory storage** on `/tank`, outside the Plex bind-mount trees.
+  - Retention: keep-last 2 + keep-monthly 2.
+  - A PVE vzdump hookscript pushes an Uptime-Kuma push monitor `youtrack-vzdump` (8 d) on success.
+
+  [Q9, revised]
+- **R7.3** **No offsite copy** (accepted risk, §8 E). [Q9]
+- **R7.4 Backup health (pull):** an hourly systemd timer on VM 112 runs `youtrack-backup-check`. It writes node-exporter textfile metrics: `youtrack_backup_ok` (1 only if the newest archive is under 26 h old, passes `tar -tzf`, is not still being written, and free disk is at least 2× its size) and `youtrack_backup_newest_age_seconds`.
+  - Uptime-Kuma on CT 111 polls `http://192.168.1.112:9100/metrics` with an HTTP-keyword monitor for `youtrack_backup_ok 1` (interval 10 min, **Retries 0**).
+  - DOWN comes within about 1 h of the check failing, so at most about 27 h after the last good archive.
+  - VM 112 holds no monitoring credential and needs no egress to CT 111.
+  - Invariant: monitor interval ≤ timer period ≪ max age.
+
+  [Q10, revised]
+
+#### G.2 Restore-drill VM as designed (formerly §4.7a)
+- **Tofu:**
+  - `local.youtrack_drill` is **empty in the committed tree**. For a drill the operator adds one entry (e.g. `youtrack-drill`, vmid 119, `192.168.1.119/24`, same size) and sets `drill_admin_cidr` (the operator box `/32`; required by validation whenever the map isn't empty).
+  - The drill's firewall resources (`*.youtrack_drill*`) are staged by `youtrack_drill_stage`:
+    - **`build`:** egress like VM 112 (internet yes, LAN no), so `common`, Docker and the image pull work.
+    - **`locked`:** egress DNS only.
+    - In both stages: in `22/8080` only from `drill_admin_cidr`, so neither the template's password SSH nor the restored copy is ever open to the LAN.
+- **Ansible:** group `youtrack_drill` (`youtrack_drill: true`) gives:
+  - base URL `http://<drill-ip>:8080`
+  - `-J-Djetbrains.youtrack.dumbMode=true` (no notifications or hook updates; VCS API calls and the update check are stopped by the `locked` egress instead)
+  - no `health.yml`
+- **Procedure:**
+  1. Add the entry and apply in `build`.
+  2. `just play-youtrack-drill` (runs `common` and `vm_harden` to completion).
+  3. Switch to `locked` and apply.
+  4. Stream the archive VM 112 → drill (`ssh 112 sudo cat <archive> | ssh drill sudo tee …`), so nothing lands on the laptop.
+  5. Wizard restore. Checks. Record the time.
+  6. Remove the entry and apply: the drill VM is destroyed.
+- **Guards:** the map is empty in the tree; the `locked` stage has no internet egress; ingress comes only from `drill_admin_cidr`; the drill group renders no hosts when the map is empty.
+
+#### G.3 Full backup data flow as designed (formerly §3.4)
+
+```mermaid
+flowchart LR
+  YT["YouTrack"] -- "02:00 daily, keep 7" --> BK["/srv/youtrack/backups/*.tar.gz"]
+  BK --> HC{"hourly check:<br/>newest < 26 h, tar -tzf ok,<br/>not being written, disk ≥ 2× size"}
+  HC -- yes --> M1["youtrack_backup_ok 1"]
+  HC -- no --> M0["youtrack_backup_ok 0"]
+  M1 --> NE["node-exporter :9100"]
+  M0 --> NE
+  NE -- "poll every 10 min, keyword" --> UK["Uptime-Kuma"]
+  VM["VM 112 disk"] -- "weekly vzdump after 02:00" --> T[("/tank 0700 dir, keep-last 2 + monthly 2")]
+  T -- "hookscript push" --> UK
+  subgraph Restore["Restore (drill VM, or VM 112 itself)"]
+    R1["stop YouTrack; MOVE data/ and conf/ aside; remove .deployed-image"] --> R2["stream archive into backups/ (13001)"]
+    R2 --> R3["run same-or-newer tag; wizard: Upgrade → select backup"]
+    R3 --> R4["play re-applies configure (stamp lives in conf/, so it's gone)"]
+    R4 --> R5["verify, then delete the moved-aside copies"]
+  end
+  BK -. "ssh sudo cat | ssh sudo tee" .-> R2
+  T -. "qmrestore --unique, NIC link_down, new vmid only" .-> R1
+```
