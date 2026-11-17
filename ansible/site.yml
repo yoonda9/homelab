@@ -60,10 +60,17 @@
     - gitlab_runner
 
 # YouTrack VM (112): `common` runs first (above, on `all`); this play targets
-# only the youtrack group (shared VM hardening; the `youtrack` role joins in a
-# later step). Until the inventory names the group, Ansible skips this play.
+# only the youtrack group (shared VM hardening, then the `youtrack` role).
+# vm_harden runs before the youtrack role's defaults load, so the needrestart
+# exclusion is passed here: a mid-run dockerd restart would kill the container.
+# Until the inventory names the group, Ansible skips this play.
 - name: YouTrack VM
   hosts: youtrack
   become: true
+  vars:
+    vm_harden_needrestart_exclude:
+      - docker
+      - containerd
   roles:
     - vm_harden
+    - youtrack

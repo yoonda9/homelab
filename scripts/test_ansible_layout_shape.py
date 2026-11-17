@@ -537,7 +537,8 @@ def test_acme_reset_task_does_not_preserve_mtime() -> bool:
 
 
 def test_site_applies_youtrack_play() -> bool:
-    """site.yml carries a youtrack play whose FIRST role is vm_harden, after the
+    """site.yml carries a youtrack play whose roles are [vm_harden, youtrack] (vm_harden first) and which passes
+    vm_harden_needrestart_exclude [docker, containerd], after the
     `hosts: all` and `hosts: gitlab_runner` plays.
 
     Anchored on the play's own hosts/become/roles lines (per-play slice), so a
@@ -552,7 +553,10 @@ def test_site_applies_youtrack_play() -> bool:
     play_ok = any(
         re.search(r"(?m)^\s+hosts:\s*youtrack\s*$", pl)
         and re.search(r"(?m)^\s+become:\s*true\s*$", pl)
-        and re.search(r"(?m)^\s+roles:\s*\n\s+-\s+vm_harden\s*$", pl)
+        and re.search(r"(?m)^\s+roles:\s*\n\s+-\s+vm_harden\s*\n\s+-\s+youtrack\s*$", pl)
+        and re.search(
+            r"(?m)^\s+vm_harden_needrestart_exclude:\s*\n\s+-\s+docker\s*\n\s+-\s+containerd\s*$", pl
+        )
         for pl in plays
     )
     first_all = re.search(r"(?m)^\s+hosts:\s*all\s*$", body)
@@ -561,7 +565,7 @@ def test_site_applies_youtrack_play() -> bool:
     ordered = bool(first_all and runner and yt) and first_all.start() < runner.start() < yt.start()
     ok = play_ok and ordered
     print(
-        f"{'OK' if ok else 'FAIL'}: site.yml has a youtrack play (become, first role vm_harden) "
+        f"{'OK' if ok else 'FAIL'}: site.yml has a youtrack play (become, roles vm_harden then youtrack, needrestart exclude) "
         f"after the all and gitlab_runner plays (play={play_ok} ordered={ordered})"
     )
     return ok
