@@ -131,3 +131,19 @@ locals {
     }
   }
 }
+
+locals {
+  # youtrack — the YouTrack server VM, cloned from the same Packer template
+  # through modules/dev_vm. Exactly one key, youtrack-pve. Address .112 is
+  # static and outside the router's DHCP pool.
+  youtrack = {
+    "youtrack-pve" = {
+      node      = "pve"
+      vm_id     = 112
+      ip_cidr   = "192.168.1.112/24"
+      cores     = 2
+      memory_mb = 4096
+      disk_gb   = 40
+    }
+  }
+}

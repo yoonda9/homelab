@@ -40,3 +40,10 @@ output "gitlab_runners" {
   description = "gitlab-runner VMs by name: static IPv4 and PVE VM-ID."
   value       = { for k, m in module.gitlab_runner : k => { ipv4 = m.ipv4_configured, vm_id = m.vm_id } }
 }
+
+# youtrack VM facts for the Ansible inventory (gen_inventory.py renders the
+# youtrack group from this). ipv4 is the configured static address.
+output "youtrack" {
+  description = "youtrack VMs by name: static IPv4 and PVE VM-ID."
+  value       = { for k, m in module.youtrack : k => { ipv4 = m.ipv4_configured, vm_id = m.vm_id } }
+}

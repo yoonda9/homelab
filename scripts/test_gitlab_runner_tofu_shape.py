@@ -89,12 +89,12 @@ def test_call_inputs_from_entry() -> bool:
 def test_keys_precondition() -> bool:
     """An empty operator key list must fail the plan, and gate the VM."""
     body = _read("main.tf")
-    guard = _block(body, r'resource\s+"terraform_data"\s+"gitlab_runner_operator_keys"')
+    guard = _block(body, r'resource\s+"terraform_data"\s+"service_vm_operator_keys"')
     pre = _block(guard, r"\bprecondition")
     ok = (
         re.search(r"length\(local\.operator_ssh_keys\)\s*>\s*0", pre) is not None
         and re.search(r"error_message\s*=", pre) is not None
-        and re.search(r"depends_on\s*=\s*\[\s*terraform_data\.gitlab_runner_operator_keys\s*\]", _call())
+        and re.search(r"depends_on\s*=\s*\[\s*terraform_data\.service_vm_operator_keys\s*\]", _call())
         is not None
     )
     return _report(ok, "non-empty operator keys precondition exists and the module depends on it")
