@@ -12,6 +12,8 @@
 opentofu = "1.12.2"
 packer = "1.15.0"
 python = "3.12"
+# uv drives `just venv-sync` (uv sync --locked); exact pin for reproducibility.
+uv = "0.13.8"
 # `just` task runner (bare key -> registry aqua:casey/just). Exact pin for
 # reproducibility; recipes use the `[working-directory]` attribute (floor 1.38).
 just = "1.53.0"

@@ -115,6 +115,16 @@ def test_just_pinned() -> bool:
     return ok
 
 
+def test_uv_pinned_exactly() -> bool:
+    """`just venv-sync` runs `uv sync --locked`, so mise
+    must provision uv at an exact version (not latest/range)."""
+    data = _load_mise_toml() or {}
+    val = (data.get("tools", {}) or {}).get("uv")
+    ok = isinstance(val, str) and re.fullmatch(r"\d+\.\d+\.\d+", val) is not None
+    print(f"{'OK' if ok else 'FAIL'}: [tools] pins uv to an exact X.Y.Z (value={val!r})")
+    return ok
+
+
 def test_no_tasks_block() -> bool:
     """Step-4 cutover: the justfile is the sole task interface — mise has
     no `[tasks.*]` blocks left (re-adding one reddens this; non-tautology)."""
@@ -249,6 +259,7 @@ TESTS = (
     test_mise_toml_parses,
     test_tools_pinned,
     test_just_pinned,
+    test_uv_pinned_exactly,
     test_no_tasks_block,
     test_nonsecret_env_present,
     test_local_example_tracked,

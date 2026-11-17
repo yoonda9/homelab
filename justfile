@@ -68,8 +68,13 @@ galaxy:
 gen-inventory:
     python scripts/gen_inventory.py
 
+# Install the locked Python deps (PyYAML, pytest) into the mise venv (.venv).
+# `test` depends on this so a fresh venv never fails with ModuleNotFoundError: yaml.
+venv-sync:
+    uv sync --locked
+
 # Run the full offline backpressure gate (shape-tests + tofu + ansible).
-test:
+test: venv-sync
     python scripts/run_gate.py
 
 # --- Composite recipes (chains over the leaf recipes) ------------------------

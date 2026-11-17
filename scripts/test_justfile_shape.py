@@ -155,6 +155,23 @@ def test_test_recipe_drives_gate() -> bool:
     return ok
 
 
+def test_test_depends_on_venv_sync() -> bool:
+    """`test` must sync the locked venv first, else a fresh
+    `.venv` lacks PyYAML and the gate dies with ModuleNotFoundError: yaml."""
+    text = _justfile_text()
+    dep = re.search(r"^test\s*:([^\n]*)\n", text, re.MULTILINE)
+    dep_ok = dep is not None and "venv-sync" in dep.group(1).split()
+    body = re.search(
+        r"^venv-sync\s*:[^\n]*\n\s*uv\s+sync\s+--locked\s*$", text, re.MULTILINE
+    )
+    ok = dep_ok and body is not None
+    print(
+        f"{'OK' if ok else 'FAIL'}: `test` depends on `venv-sync`, whose body is "
+        f"`uv sync --locked` (dep={dep_ok}, body={body is not None})"
+    )
+    return ok
+
+
 def test_workdir_attributes() -> bool:
     text = _justfile_text()
     bad = [
@@ -412,6 +429,7 @@ TESTS = (
     test_leaf_recipes_defined,
     test_default_is_list,
     test_test_recipe_drives_gate,
+    test_test_depends_on_venv_sync,
     test_workdir_attributes,
     test_mise_pins_just,
     test_composite_recipes_defined,
