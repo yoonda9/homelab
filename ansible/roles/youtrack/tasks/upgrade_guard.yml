@@ -1,0 +1,17 @@
+---
+# Read-only; runs before anything renders or stops (design §4.4). The helper
+# compares the pin with /srv/youtrack/.deployed-image: missing -> pass, older ->
+# fail, newer -> needs youtrack_allow_upgrade + a fresh tar -tzf-valid archive.
+- name: Refuse unsafe YouTrack upgrades and any downgrade
+  ansible.builtin.script: >-
+    upgrade_guard.py
+    --pin '{{ youtrack_image }}'
+    --stamp-file '{{ youtrack_root }}/.deployed-image'
+    --backups '{{ youtrack_root }}/backups'
+    --max-age-min {{ youtrack_upgrade_backup_max_age_min }}
+    {{ '--allow' if youtrack_allow_upgrade | bool else '' }}
+  args:
+    executable: python3
+  become: true
+  check_mode: false
+  changed_when: false

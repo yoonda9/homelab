@@ -123,11 +123,29 @@ def test_compose_template() -> bool:
     return _report(not bad, f"compose template matches §5.3 (failing: {bad})")
 
 
+def test_upgrade_guard_task() -> bool:
+    t = _read("tasks/upgrade_guard.yml")
+    main = _read("tasks/main.yml")
+    checks = {
+        "helper exists": (ROLE / "files" / "upgrade_guard.py").is_file(),
+        "pin passed": "--pin '{{ youtrack_image }}'" in t,
+        "stamp under root": "{{ youtrack_root }}/.deployed-image" in t,
+        "backups dir": "{{ youtrack_root }}/backups" in t,
+        "max age var": "youtrack_upgrade_backup_max_age_min" in t,
+        "allow var": "youtrack_allow_upgrade" in t,
+        "runs in check mode, never changed": "check_mode: false" in t and "changed_when: false" in t,
+        "wired": bool(re.search(r"import_tasks:\s*upgrade_guard\.yml", main)),
+        "tar -tzf": "tar" in _read("files/upgrade_guard.py") and "-tzf" in _read("files/upgrade_guard.py"),
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"upgrade_guard.yml wires the helper with the stamp, backups and allow flag (failing: {bad})")
+
+
 def test_main_order_so_far() -> bool:
     main = _read("tasks/main.yml")
     names = re.findall(r"import_tasks:\s*(\w+)\.yml", main)
     order = ["dirs", "upgrade_guard", "compose", "configure", "run"]
-    ok = names == [n for n in order if n in names] and names[:1] == ["dirs"]
+    ok = names == [n for n in order if n in names] and names[:2] == ["dirs", "upgrade_guard"]
     return _report(ok, f"main.yml imports tasks in design order (got {names})")
 
 

@@ -1,8 +1,11 @@
 ---
 # Order is load-bearing (design §4.4): dirs -> upgrade_guard -> compose -> configure -> run.
-# upgrade_guard, configure and run join in later rows.
+# configure and run join in later rows.
 - name: Create the YouTrack directories
   ansible.builtin.import_tasks: dirs.yml
+
+- name: Guard against unsafe upgrades
+  ansible.builtin.import_tasks: upgrade_guard.yml
 
 - name: Render the compose file
   ansible.builtin.import_tasks: compose.yml
