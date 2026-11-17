@@ -58,3 +58,12 @@
   become: true
   roles:
     - gitlab_runner
+
+# YouTrack VM (112): `common` runs first (above, on `all`); this play targets
+# only the youtrack group (shared VM hardening; the `youtrack` role joins in a
+# later step). Until the inventory names the group, Ansible skips this play.
+- name: YouTrack VM
+  hosts: youtrack
+  become: true
+  roles:
+    - vm_harden

@@ -536,6 +536,37 @@ def test_acme_reset_task_does_not_preserve_mtime() -> bool:
     return ok
 
 
+def test_site_applies_youtrack_play() -> bool:
+    """site.yml carries a youtrack play whose FIRST role is vm_harden, after the
+    `hosts: all` and `hosts: gitlab_runner` plays.
+
+    Anchored on the play's own hosts/become/roles lines (per-play slice), so a
+    comment that merely mentions youtrack or vm_harden cannot satisfy it.
+    """
+    site = ANSIBLE / "site.yml"
+    if not site.is_file():
+        print("FAIL: site.yml has a youtrack play (site.yml missing)")
+        return False
+    body = site.read_text()
+    plays = re.split(r"(?m)^- name:", body)[1:]
+    play_ok = any(
+        re.search(r"(?m)^\s+hosts:\s*youtrack\s*$", pl)
+        and re.search(r"(?m)^\s+become:\s*true\s*$", pl)
+        and re.search(r"(?m)^\s+roles:\s*\n\s+-\s+vm_harden\s*$", pl)
+        for pl in plays
+    )
+    first_all = re.search(r"(?m)^\s+hosts:\s*all\s*$", body)
+    runner = re.search(r"(?m)^\s+hosts:\s*gitlab_runner\s*$", body)
+    yt = re.search(r"(?m)^\s+hosts:\s*youtrack\s*$", body)
+    ordered = bool(first_all and runner and yt) and first_all.start() < runner.start() < yt.start()
+    ok = play_ok and ordered
+    print(
+        f"{'OK' if ok else 'FAIL'}: site.yml has a youtrack play (become, first role vm_harden) "
+        f"after the all and gitlab_runner plays (play={play_ok} ordered={ordered})"
+    )
+    return ok
+
+
 def main() -> int:
     results = [
         test_ansible_directory_exists(),
@@ -559,6 +590,7 @@ def main() -> int:
         test_gen_inventory_renders_plex_group(),
         test_docker_install_delegated_to_geerlingguy_role(),
         test_acme_reset_task_does_not_preserve_mtime(),
+        test_site_applies_youtrack_play(),
     ]
     total, passed = len(results), sum(results)
     if passed == total:
