@@ -1,0 +1,23 @@
+---
+galaxy_info:
+  role_name: youtrack
+  namespace: homelab
+  author: homelab maintainers
+  description: YouTrack server container (pinned image, configured before first start).
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - resolute
+  galaxy_tags:
+    - homelab
+    - youtrack
+# geerlingguy.docker runs before this role's tasks, with the gitlab_runner's
+# parameters: it must not own daemon.json nor restart dockerd on its own.
+dependencies:
+  - role: geerlingguy.docker
+    docker_packages_state: present
+    docker_daemon_options: {}
+    docker_restart_handler_state: started
+    docker_users: []

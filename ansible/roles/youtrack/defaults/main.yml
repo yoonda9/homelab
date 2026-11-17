@@ -1,0 +1,30 @@
+---
+# Every variable of the youtrack role lives here (design §5.2); group_vars hold
+# only youtrack_bootstrap. Keeping them in defaults lets a later drill group reuse the role.
+
+# Single pin: a guard requires both the tag and the digest.
+youtrack_image: "jetbrains/youtrack:2026.2.19840@sha256:3415da5636d31531cb6878306aabb2ecd11a922d5c2f3c3188ac77095a22498a"
+youtrack_root: /srv/youtrack
+youtrack_uid: 13001
+youtrack_gid: 13001
+
+# Must equal the Traefik Host() rule.
+youtrack_base_url: https://youtrack.yoonnation.com
+# Must equal the firewall dport and docker_host_youtrack_url.
+youtrack_listen_port: 8080
+
+# Rendered as -J<option> on the configure command line.
+youtrack_jvm_options:
+  - -Ddisable.configuration.wizard.on.upgrade=true
+  - -Djetbrains.hub.auth.login.throttling.enabled=true
+
+youtrack_stop_grace: 60s
+# Command line only (-e youtrack_allow_upgrade=true); never committed true.
+youtrack_allow_upgrade: false
+youtrack_upgrade_backup_max_age_min: 60
+
+# Passed to vm_harden: a mid-run dockerd restart would kill the container.
+# (vm_harden's own variable, kept here per design §5.2; the site.yml play passes it.)
+vm_harden_needrestart_exclude: # noqa: var-naming[no-role-prefix]
+  - docker
+  - containerd
