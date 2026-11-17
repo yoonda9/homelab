@@ -1,0 +1,6 @@
+---
+# Admin account whose password is locked (key-only login).
+vm_harden_admin_user: user
+
+# Units needrestart must never restart on its own. Empty renders nothing.
+vm_harden_needrestart_exclude: []

@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+# Never let needrestart restart these units on its own.
+{% for unit in vm_harden_needrestart_exclude %}
+$nrconf{override_rc}{qr(^{{ unit }}(\.service)?$)} = 0;
+{% endfor %}
