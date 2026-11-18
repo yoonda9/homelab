@@ -668,8 +668,8 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
 6. The phone app through Cloudflare Access, off-LAN (OIDC browser flow).
 7. (Measured 2026-11-18: no; the Free license shows no date.) Whether the Free key carries a "valid until" date.
 8. (Partly measured 2026-11-18: "Create Admin Username" was not used in the wizard; the admin login is editable afterwards and was renamed in place, one account. The Hub base-URL list is read in the ts.net gate, DEC-007.) Whether the wizard registers extra Hub base URLs; whether "Create Admin Username" renames or adds an account.
-9. REST: project creation without `template` = the Default template (Type includes Epic); writable `swimlaneSettings`; effective-permission read-back.
-10. Whether project-team membership grants a role on 2026.2 (and which one).
+9. (Measured 2026-11-18: yes, a project created without `template` has Type with Epic; `swimlaneSettings` is writable on board create when the field is referenced by id (the custom field's id), not by name; effective permissions are not readable over REST, so they stay a UI check.) REST: project creation without `template` = the Default template (Type includes Epic); writable `swimlaneSettings`; effective-permission read-back.
+10. (Measured 2026-11-18: yes, each project's team is assigned **Contributor** in that project automatically, and the project leader also gets Project Admin. Contributor includes Delete Issue, so `agents` must never be in a team.) Whether project-team membership grants a role on 2026.2 (and which one).
 11. (Measured 2026-11-18: yes, one call is accepted; the role uses a single call.) Whether `configure` accepts `--base-url` and `-J` options in one call; whether `disable.configuration.wizard.on.upgrade` affects a fresh install's wizard.
 12. Throttling scope (per login or per IP) and how the `-J` flag and the UI toggle interact.
 13. Whether YouTrack calls its own base URL from VM 112.

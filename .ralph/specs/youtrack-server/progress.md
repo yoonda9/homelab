@@ -68,6 +68,21 @@ Steps 1 and 2: DONE 2026-11-18 (see Completed Steps). Step 3: code half done, li
   - **D7:** the Free license shows no date (operator, License Details).
   - **D8 (partly):** "Create Admin Username" unmeasured (option not used); the admin login is renameable in place afterwards. The Hub service base-URL list is NOT yet recorded: it is read when the operator adds https://youtrack.taile69cf7.ts.net to it in the ts.net gate (DEC-007), so that row carries D8's remaining half.
 
+- code-assist:youtrack-server:step-05:gate-bootstrap-run (`task-1794965655-bcf4`) — operator-run 2026-11-18 from fab (hosts entry 192.168.1.111 youtrack.yoonnation.com), session token `bootstrap-session` (deleted after). Gate stays OPEN for X5 (first 02:00 archive).
+  - The script, written against the docs, failed live; fixed during the gate with the operator's go-ahead, each fix measured live first (temporary admin token; probe objects deleted afterwards):
+    - Role permissions are `{key, id, name}` objects, not `{"permission": {"key"}}` (KeyError on the first dry run).
+    - The config names permissions by display name; the API uses keys (`Delete Issue` = `JetBrains.YouTrack.DELETE_ISSUE`). Without translation through `/api/permissions`, `remove` matched nothing and **Agent would have kept Delete Issue**. Unknown names now refuse.
+    - Role update needs `{"id": key, "$type": "Permission"}`; `{"id"}` alone answers 200 and **wipes** the role; `{"key"}` is a 400. The server adds implied permissions (29 of 53 imply others), so the script compares against the closure and reads every role write back.
+    - The live OpenAPI is wrong in both directions: `POST /api/assignedRoles` works (listed GET-only; shape `{role, holder{$type UserGroup}, scope{$type GlobalScope|ProjectScope, project}}`), `Role.permissions` is writable (listed read-only), while `POST /api/groups/{id}/ownUsers/{userId}` (listed) is a 404 for a new member: use `POST /api/groups/{id}/ownUsers {"id"}`. Team members go to `team/ownUsers` (`team/users` is GET-only).
+    - Boards: the swimlane `CustomFilterField` must be referenced by id, which is the custom field's id (Type = 157-1); `{"name": "Type"}` is a 400 "Property Entity.id is required".
+    - `humans: [david]` -> `[yoonda]` (DEC-008: the operator's login is yoonda, display name David).
+    - A final `verify` step re-reads memberships, teams and assignments; a write that answers 200 but does not persist is a refuse row. Tests 21/21 (fake server rebuilt on the measured shapes; mutants for names-as-keys, missing `$type`, missing closure, item-path membership, field-by-name board).
+  - Runs: #1 partial (backup + humans, then the item-path 404); #1b converged (agents, roles, `agent`, HOMELAB, LUMO, 3 assignments; boards 400 -> UI checklist); #2 all ok, 0 state change; HOMELAB Epics created by the board probe, LUMO Epics by run #3; run #3 all ok.
+  - Read back independently: Agent 23 permissions, no Delete*, no Apply Commands Silently, Update Article present; Agent Directory 1 (Read User Basic); assignments Agent @ HOMELAB, Agent @ LUMO, Agent Directory @ global, all to `agents`; both boards enabled, swimlanes Type = [Epic]; backup isOn, `0 0 2 * * ?`, keep 7, TAR_GZ.
+  - UI: "2FA Required" set on `agents` (operator). Effective permissions: REST cannot show them (UI checklist row).
+  - **D10:** each project's team gets Contributor in that project automatically, and the leader (yoonda) also gets Project Admin. **D9:** Type includes Epic on a project created without a template.
+  - **Pending:** X5 after the next 02:00 run: the archive exists, `sudo tar -tzf` lists it, file mode, atomic write. Then close bcf4.
+
 ## Completed Steps
 - Step 1 — VM 112 infrastructure: DONE 2026-11-18. Code rows 74a3, 34d8, f0f5, 80c0, 9423, justfile-play-youtrack (5542232), a5b5; gate fcc7 closed by the operator after the live checks above (hosts.yml a77f11e).
 - Step 2 — `youtrack` role core: DONE 2026-11-18. Code rows 0b6c (ca7dec3), 5b46 (ff3748c), 6f79 (6073c7d), 5002 (7ef6851), 65e2 (f8db20c), 81c5 (5c8e7b5), 73f3 (ee0a6ae); gate 824d closed by the operator after the live checks above (D4 and D11 recorded). Follow-ups f986 and 59ac filed.
@@ -335,7 +350,7 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 - Still ready after it: c5f1 (Step 7 gitlab rotation), 3c93 (Step 9 upgrade/restore/firewall), 60de (Step 9 add second person). 008b unblocks after 3c93 and 60de. Gates 48d2, bcf4 and 1484 stay operator-only.
 
 ## Finalizer note (review.passed: perm-token-repo-guard)
-- DONE: b7e7 (Step 6 perm-token-repo-guard) closed. Critic independently re-ran: token_guard PASS 3/3; planted `perm:abc` in an untracked docs file reds it, removal restores PASS 3/3; runbook_shape 13/13; tree clean.
+- DONE: b7e7 (Step 6 perm-token-repo-guard) closed. Critic independently re-ran: token_guard PASS 3/3; planted a perm-colon test literal in an untracked docs file reds it (not spelled out here: this file is scanned too), removal restores PASS 3/3; runbook_shape 13/13; tree clean.
 - Wording divergence (accepted): plan says runbook_shape pins it, but the separate Step-5 token guard script covers the substance (repo-wide scan, mutation proof).
 - Remaining ready code rows: c5f1 (gitlab rotation), 3c93 (upgrade/restore/firewall), 60de (add second person); 008b unblocks after 3c93+60de. Gates 48d2, bcf4, 1484 stay operator-only. Advancing.
 
@@ -396,3 +411,11 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 - PARKED: every open row is operator-gated. Ready: 48d2 (Step 4 Cloudflare Access/OIDC/monitors), bcf4 (Step 5 bootstrap run), 1484 (Step 3 tsnet node). Blocked behind them: 7ee7, 10bb, 8f94, aa0d, 49ab. No deploy-independent code row remains; plan steps are not all done, so no LOOP_COMPLETE.
 - Step 8 gate (VM 120 adopts vm_harden) is still unfiled; a strategist call, and 49ab does not depend on it.
 - Resume: operator runs a gate (48d2/bcf4/1484), closes it, then `ralph run --continue`; use `ralph tools task ready --all` (loop-scoped ready hides older rows).
+
+## Operator note (2026-11-18, Hub step of the ts.net path DONE ahead of gate-tsnet-node)
+- **D8 complete.** YouTrack service 8810cfc9-b8bb-4987-9afb-ab6c0d0b5246 (Hub REST, read with a temporary admin token, since deleted): homeUrl https://youtrack.yoonnation.com; baseUrls [http://127.0.0.1:8080, https://youtrack.yoonnation.com]; redirectUris = relative ./admin/hub, ./oauth, ./oauth?v2 plus absolute variants for 127.0.0.1:8080, localhost:8080, the container id 67383313a692:8080, https://youtrack (bare), https://youtrack.yoonnation.com, and http://youtrack.yoonnation.com/oauth (plain http). So the wizard registered the base URL plus loopback/container-id/bare-host variants. The 2026.2 admin UI shows these lists read-only; the Hub REST API edits them.
+- **Hub change made (operator-directed):** POST /hub/api/rest/services/8810cfc9...?fields=baseUrls with baseUrls += https://youtrack.taile69cf7.ts.net. Before/after diff: only baseUrls changed. Probe from CT 111 (Host + redirect_uri on each name, paths /oauth, /oauth?v2, /admin/hub): all six -> 303 /hub/auth/login (before: ts.net -> /hub/auth/oauth/error).
+- gate-tsnet-node therefore needs NO Hub step; its browser demo (off-LAN tailnet login on https://youtrack.taile69cf7.ts.net) is the end-to-end proof. Rollback: the same POST with the two original baseUrls.
+
+## Operator note (2026-11-18, DEC-008: one operator account)
+- The wizard admin was renamed to david (not an obscure login) and keeps password + TOTP. The operator chose ONE account: david is the daily login (Cloudflare OIDC from Step 4) and the break-glass admin. No separate human account is created in C6. File the deploy-independent docs row dec008-single-account (scope in DEC-008) on the next resume.
