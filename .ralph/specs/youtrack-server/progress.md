@@ -1,14 +1,17 @@
 # Progress: YouTrack Server on VM 112
 
 ## Current Step
-Step 3 — ⛔ Traefik route, split DNS, wizard: next. Step 2's live check passed 2026-11-18 (gate 824d closed), so "Proof first" is satisfied and Step 3+ may be planned. The wizard has NOT been opened (it must be done through the hostname in Step 3).
-Step 2 follow-ups (deploy-independent, ready): configure-single-call (`task-1794963059-f986`), then jvm-option-removal (`task-1794963059-59ac`).
+Step 3 — ⛔ Traefik route, split DNS, wizard (X1): wave materialized 2026-11-18 by the strategist on the operator's restart (`build.start`, loop `primary-20261118-005756`). Its only row is the operator gate `gate-ct111-route-dns-wizard` (see Active Wave), which carries the Step 3 code (docker_host default + dynamic.yml.j2 + `internal_services` + the traefik guard extension) in its own commit per "no deploy leakage". It is blocked by the Step 2 follow-ups so `configure.yml` is final before the wizard runs (DEC-001 in `.ralph/agent/decisions.md`).
+Deploy-independent rows run first, in this order: configure-single-call (`task-1794963059-f986`, routed 2026-11-18) → jvm-option-removal (`task-1794963059-59ac`) → runner-check-baseline (`task-1794961839-8d03`, P4, Step 8 prerequisite; unblocked since 824d closed).
+Loop-scoping note: those three rows carry `loop_id primary-20261117-223120`, so a bare `ralph tools task ready` prints "No ready tasks" in this loop. Use `ralph tools task ready --all`; `task show`/`task start <id>` are not scoped. `task ensure` on the same key reuses the row without re-scoping it (checked 2026-11-18).
 Steps 1 and 2: DONE 2026-11-18 (see Completed Steps).
 
 ## Active Wave
-- Step 1 gate row: `task-1794955204-fcc7` — CLOSED 2026-11-18 by the operator (results under Verification Notes).
-- Step 2 gate row: `task-1794957751-824d` — CLOSED 2026-11-18 by the operator (results under Verification Notes).
-- Step 2 code wave (materialized 2026-11-17 by the queue master from `.ralph/specs/youtrack-server/plan.md`): `role-defaults-meta` (`task-1794957743-0b6c`, ready) → `role-dirs-compose` (`task-1794957746-5b46`) and `site-play-adds-youtrack-role` (`task-1794957746-81c5`) and `role-upgrade-guard` (`task-1794957746-6f79`) → `role-configure` (`task-1794957751-5002`) → `role-run` (`task-1794957751-65e2`) → `cross-file-equalities` (`task-1794957751-73f3`). Gate row `gate-live-wizard-state` (`task-1794957751-824d`) is blocked by `role-run` and the Step 1 gate.
+- Step 2 follow-ups (filed from gate 824d's measurements): `configure-single-call` (`task-1794963059-f986`, ready, routed 2026-11-18) → `jvm-option-removal` (`task-1794963059-59ac`, blocked by f986).
+- Step 8 prerequisite (filed from gate fcc7's waiver): `runner-check-baseline` (`task-1794961839-8d03`, P4, ready; code-only, VM 120 is untouched until the operator's next `play-runner`).
+- Step 3 gate row: `gate-ct111-route-dns-wizard` (`task-1794963788-1286`, P4, ⛔ operator; blocked by 59ac). Code lands in the gate row's commit, never earlier: `docker_host_youtrack_url`, dynamic.yml.j2 `youtrack-headers` / `youtrack` / `youtrack-web` / service, `internal_services += youtrack`, the `test_traefik_config_shape.py` extension; then `ansible-playbook site.yml --limit docker_host`, C4a, C5; record D4/D7/D8 under Verification Notes.
+- Closed gates: Step 1 `task-1794955204-fcc7`, Step 2 `task-1794957751-824d` (results under Verification Notes).
+- Step 2 code wave (all closed 2026-11-17/18): 0b6c, 5b46, 81c5, 6f79, 5002, 65e2, 73f3; see Completed Steps.
 - Step 1 wave details: see `plan.md` Step 1 table and `ralph tools task list`.
 
 ## Verification Notes
