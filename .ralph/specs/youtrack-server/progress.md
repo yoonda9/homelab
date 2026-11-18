@@ -491,3 +491,7 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 - M2 (svc:youtrack -> svc:yt): FAIL: first install carries route ... (missing: ['C4c hosts the Tailscale Service svc:youtrack (DEC-009)']); FAIL: 1/17 checks failed
 - just test: 66/67; only failing step is scripts/test_plex_latency_runbook_shape.py (needs gitignored logs/plex-latency.jsonl, absent in this worktree; unrelated to this change).
 - Commit docs(youtrack): C4c is a tagged device hosting svc:youtrack (DEC-009).
+
+## Finalizer: tsnet-svc-youtrack-docs CLOSED (2026-11-18)
+- review.passed on 7f591c1: runbook guard 17/17; critic re-ran M1 and M2, each red 1/17 on the new arms; docs match the role (svc:youtrack serve config, traefik:80 proxy, vault_tailscale_ct111_authkey); diff scoped to 4 docs/guard files. Task task-1795023140-fe91 closed.
+- **Parked.** Ready set is operator gates only: 1484 (run `ansible-playbook site.yml --limit docker_host` from ansible/, then the demo in the 17:23Z operator note), 10bb, 8f94, c3f3, 63a1, b44a, c59d (deferred), aa0d, 49ab. Resume with `ralph run --continue` after the operator reports a gate result.
