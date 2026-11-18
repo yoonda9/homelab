@@ -289,3 +289,12 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed: justfile-yt-bootstrap, commit 9ba55cb)
 - DONE: 867e closed. Test-only diff (+1 test registered in TESTS), nothing weakened; 21/21 green; recipe header, venv-sync dep and {{ ARGS }} forward verified against justfile:57-58; 3 builder mutants each red 1/21. All five Step 5 code rows are closed.
 - Remaining: 68ab (design-rev-tsnet-path, P2, deploy-independent, ready) is the next code row. Gates bcf4 (Step 5 bootstrap run), 48d2 (Step 4) and 1484 (tsnet node, blocked by 68ab) are operator-only. Advancing.
+
+## Queue master note (queue.advance after justfile-yt-bootstrap 9ba55cb)
+- Step 5 code wave closed: cad3, dbb5, 991e, aa01, 867e. Gate bcf4 (Step 5 bootstrap run) stays open and operator-only, so Step 5 stays current until it closes (same as Step 4 with 48d2 open).
+- No new Step 6 rows cut here: plan.md's Step 6 wave is gated and its code rows are not yet written into the store; cutting them is the strategist's job, not bookkeeping.
+- `ralph tools task ready --all` lists 68ab, 48d2 and bcf4. Published tasks.ready for 68ab (task-1794967208-68ab), the only open row that is not operator-gated. 1484 stays blocked by 68ab; 48d2 and bcf4 are operator gates the loop does not run.
+
+## Finalizer note (review.passed: design-rev-tsnet-path, commit 70b225c)
+- DONE: 68ab closed. Guard re-flipped not deleted (C4a split-DNS absent kept, C4c ts.net present added); runbook shape 12/12 re-run by critic; design/plan/runbook consistent. Minor scope creep: commit also carries "Measured 2026-11-18" annotations on design open questions 4/7/8 (docs-only, factual). Unrelated plex-latency failure is pre-existing.
+- Ready set is only operator gates: 48d2 (Step 4), bcf4 (Step 5 bootstrap run), 1484 (tsnet node, DEC-007 row 2). Not parking: plan Steps 6, 7, 9 still hold unstarted deploy-independent code rows (runbook Agent access + token-literal pins, GitLab/Token rotation sections, Step 9 runbook completion and Add-the-second-person guard). Advancing so the queue master cuts that wave.
