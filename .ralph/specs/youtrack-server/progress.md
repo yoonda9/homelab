@@ -347,3 +347,13 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed: runbook-gitlab-rotation, commit b7c6cac)
 - DONE: c5f1 (Step 7 runbook-gitlab-rotation) closed. Critic re-ran guard 14/14 PASS; diff docs+guard only; both rotations, Import commits, 40-failure note, measured-path-stays-assumption and persistence pinned; ordering pins on both rotations; no assertions weakened.
 - Remaining ready code rows: 3c93 (upgrade/restore/firewall rollback), 60de (add second person); 008b unblocks after both. Gates 48d2, bcf4, 1484 stay operator-only (8f94 now waits only on 48d2 and bcf4). Advancing.
+
+## Queue master note (queue.advance after c5f1 closed, b7c6cac)
+- Step 7 code row runbook-gitlab-rotation (c5f1) is closed. Step 7 stays current: gate 8f94 (VCS integration, Service Auth) is operator-only and still open.
+- Filed the two rows from the operator note after the 1286 close: traefik-no-forwarded-trust-guard task-1794968038-7efe (P3, ready, deploy-independent) and youtrack-web-forwarded-port task-1794968040-7ee7 (P3, blocked by 48d2 and 1484; docker_host code lands with a gate, never alone).
+- Ready code rows: 3c93 (Step 9 upgrade/restore/firewall), 60de (Step 9 add second person), 7efe (traefik guard). 008b waits on 3c93 and 60de.
+- Published tasks.ready for task-1794967630-3c93 first (Step 9 order in plan.md).
+
+## Finalizer note (review.passed: runbook-upgrade-restore-firewall-rollback, commit a4ab9f5)
+- DONE: 3c93 (Step 9 upgrade/restore/firewall-rollback) closed. Critic re-ran shape guard 15/15; diff docs plus guard only; claims checked against upgrade_guard.py, yt-bootstrap --dry-run and the tofu stage var; mutants red.
+- Remaining ready code rows: 60de (add second person), 7efe (traefik no-forwarded-trust guard); 008b unblocks after 60de. Gates 48d2, bcf4, 1484 stay operator-only. Advancing.
