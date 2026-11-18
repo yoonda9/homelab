@@ -132,6 +132,67 @@ human account (a missing login is a drift row, exit 2) and never prints the
    reads `0 0 2 * * ?`, keep 7, TAR_GZ. Then set "2FA Required" on `agents`
    (deferred from the Identity step).
 
+### Agent access
+
+Operator-run (C7). Claude Code reaches YouTrack as the `agent` user through
+`/mcp`, with a named permanent token that lives only in the client's secret
+store. Agents connect from a LAN machine (the hosts entry in First install,
+`https://youtrack.yoonnation.com/mcp`) or from a tailnet laptop
+(`https://youtrack.taile69cf7.ts.net/mcp`). Token auth involves no redirects, so
+neither needs more.
+
+1. Mint a named token for `agent` (see Revoke and mint below) and put it
+   straight into the laptop's secret store as `YT_MCP_TOKEN`. Never paste it
+   into a command line: `claude mcp add --header` would leave the literal in
+   shell history and in `~/.claude.json`.
+2. Configure Claude Code with a `.mcp.json` entry that expands the variable
+   (env expansion works in `url` and `headers`):
+
+   ```json
+   {
+     "mcpServers": {
+       "youtrack": {
+         "type": "http",
+         "url": "https://youtrack.yoonnation.com/mcp",
+         "headers": { "Authorization": "Bearer ${YT_MCP_TOKEN}" }
+       }
+     }
+   }
+   ```
+
+   If the secret store cannot export an environment variable, use a
+   `headersHelper` command in the same entry instead: a small script that reads
+   the token from the store and prints the `Authorization` header as JSON. The
+   entry holds the command, never the token.
+3. Check it with `claude mcp list`: `youtrack` must show connected. A
+   `YT_MCP_TOKEN` that did not expand fails here, not later. Then use
+   `search_issues` in HOMELAB.
+4. Delete probe: create a throwaway issue titled "delete probe" in HOMELAB, send
+   a DELETE for it with `Authorization: Bearer $YT_MCP_TOKEN` against
+   `/api/issues/<id>`, and expect **403**. Then the operator deletes the issue
+   by hand.
+
+**Token register.** The register holds names only, never the token value; the
+value exists in the secret store and nowhere else. One row per client:
+
+| Token name | Client | Minted | Revoked |
+|---|---|---|---|
+| (none minted yet) | | | |
+
+**Revoke and mint.** Tokens do not expire, so rotation is policy, and a lost
+laptop is an immediate revoke. Revoke first, then mint, in this order:
+
+1. **Revoke** the token by its register name: as the admin, open Hub's user
+   `agent`, find that token in its authentication tokens and revoke it. Tokens
+   are all-or-nothing per account, so this cuts that client off at once; other
+   clients' tokens are unaffected.
+2. Remove the value from that client's secret store and unset `YT_MCP_TOKEN`
+   there, so nothing stale is read.
+3. **Mint** a replacement under a new name that records the client and the
+   month, copy it once straight into the secret store, and add its name to the
+   register (mark the old row revoked).
+4. Re-run `claude mcp list` on that client, and repeat the delete probe above.
+
 ## Upgrade
 
 Not yet written (Step 2 and Step 9).

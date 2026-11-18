@@ -186,6 +186,33 @@ def test_bootstrap_body() -> bool:
     return _report(not bad, f"bootstrap section covers mint -> run -> delete the token (missing: {bad})")
 
 
+def test_agent_access_body() -> bool:
+    """Step 6: config form (env expansion or headersHelper), register by name, revoke/mint."""
+    s = _sub(_section(_body(), "First install"), "Agent access")
+    low = s.lower()
+    checks = {
+        "subsection exists": bool(s.strip()),
+        "env-expansion form": '"Authorization": "Bearer ${YT_MCP_TOKEN}"' in s and ".mcp.json" in s,
+        "headersHelper alternative": "headersHelper" in s,
+        "endpoints: LAN hosts entry and ts.net": "https://youtrack.yoonnation.com/mcp" in s
+        and "https://youtrack.taile69cf7.ts.net/mcp" in s,
+        "no literal token on the command line": re.search(r"never .{0,60}command line", low, re.S) is not None
+        and "~/.claude.json" in s,
+        "checked with claude mcp list": "claude mcp list" in s,
+        "token register is names only": re.search(r"register", low) is not None
+        and re.search(r"names? only|never the (token )?value", low) is not None,
+        "register has a row per client with a name column": re.search(r"^\|\s*Token name\s*\|", s, re.M) is not None,
+        "revoke step": re.search(r"revoke", low) is not None,
+        "mint step": re.search(r"mint", low) is not None,
+        "revoke precedes mint": _ordered(s, ("**Revoke** the token", "**Mint** a replacement")),
+        "secret store cleared on revoke": re.search(r"remove .{0,60}secret store|delete .{0,60}secret store", low, re.S) is not None,
+        "delete probe expects 403": "403" in s and "delete probe" in low,
+        "agent is the identity": "`agent`" in s,
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"agent access covers config form, register by name, revoke then mint (missing: {bad})")
+
+
 def _ordered(s: str, needles) -> bool:
     pos = [s.lower().find(n.lower()) for n in needles]
     return all(p >= 0 for p in pos) and pos == sorted(pos)
@@ -226,6 +253,7 @@ def main() -> int:
         test_break_glass_body(),
         test_access_guard_troubleshooting(),
         test_bootstrap_body(),
+        test_agent_access_body(),
         test_references_resolve(),
     ]
     total, passed = len(results), sum(results)
