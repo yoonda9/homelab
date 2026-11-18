@@ -38,8 +38,45 @@ Operator-run, in this order:
    report `changed=0`.
 4. `ssh user@192.168.1.112` works by key; a password login is refused.
 
-The CT 111 route, split DNS, wizard, identity and bootstrap steps are not yet
-written (Steps 3-5).
+5. Apply the CT 111 route: `ansible-playbook site.yml --limit docker_host`
+   (run from `ansible/`). Traefik hot-reloads the file provider.
+6. C4a: in the Tailscale admin console add the split-DNS override
+   `youtrack.yoonnation.com` -> `192.168.1.111`.
+7. C5: open `https://youtrack.yoonnation.com` and run the wizard. Confirm the
+   base URL; create a non-default admin username (login, password and TOTP
+   recovery codes go to the vault); guest off; statistics off; Free Plan
+   before any user exists; enrol TOTP. Then check that *Update Info* shows the
+   update check on and that JetBrains AI is off.
+8. Identity (next subsection), then the REST bootstrap (not yet written, Step 5).
+
+### Identity
+
+Operator-run, in this order. Do not skip ahead: an Access app that does not
+exist yet cannot protect anything, and a tunnel route without it is open.
+
+1. C1, create the Access app first: a self-hosted Access app for
+   `youtrack.yoonnation.com` (Google + OTP, MFA, Allow = the operator's email).
+2. C1, then the tunnel public hostname `youtrack` -> `http://traefik:80`.
+3. C1, last: turn on **Protect with Access** on that hostname (team name and
+   this app's AUD). Protect with Access comes after the app exists and after
+   the hostname exists; with it on, a missing or mistyped app fails closed
+   (the tunnel answers 403 at cloudflared).
+4. C2: create the OIDC SaaS app "YouTrack" (redirect URI from YouTrack's OIDC
+   module screen, scopes `openid email profile`, Allow = the same emails as
+   C1). Note the client ID and secret, the issuer, and whether `email_verified`
+   is sent. If the Free plan does not offer a SaaS OIDC app, record that and
+   take the R3.2 fallback: YouTrack's Google auth module, limited to the human
+   emails.
+5. C6: in YouTrack add the OIDC module with those values (attribute mapping
+   including email-verified, *User creation* off). Registration off, throttling
+   on, email verification off, SMTP left disabled. Create the operator's human
+   account (email = the Access email, random discarded password). "2FA
+   Required" applies to the `agents` group only; set it after the Step 5
+   bootstrap has created that group.
+6. C10: in Uptime-Kuma add the liveness monitor on
+   `http://192.168.1.112:8080/` and the Access-guard monitor on
+   `https://youtrack.yoonnation.com/` (expects a 30x to `cloudflareaccess.com`,
+   redirects not followed).
 
 ## Upgrade
 
@@ -59,7 +96,24 @@ Not yet written (Step 9).
 
 ## Break-glass
 
-Not yet written (Step 4).
+Use this when Cloudflare is out of the path (Access outage, a broken OIDC app)
+or the OIDC login fails.
+
+1. On the operator machine add this hosts entry, so the name resolves to
+   Traefik on the LAN and skips the tunnel:
+
+   ```
+   192.168.1.111 youtrack.yoonnation.com
+   ```
+
+2. Open `https://youtrack.yoonnation.com` and sign in with the admin username
+   and password from the vault (the admin account made in C5), then the TOTP
+   code. Use a recovery code if the authenticator is lost.
+3. Fix the OIDC module or the Access app, then remove the hosts entry.
+
+The admin account is local to YouTrack and does not depend on Cloudflare. If
+the Free plan lacks the OIDC SaaS app, the R3.2 fallback (the Google auth
+module) is the normal path, and this section is the second one.
 
 ## Firewall rollback
 
@@ -68,7 +122,17 @@ Stop YouTrack first, because stage 0 removes all filtering. Then set
 
 ## Troubleshooting
 
-Not yet written (Step 9).
+### Access-guard monitor is red
+
+The Access-guard monitor expects `https://youtrack.yoonnation.com/` to answer
+with a 30x to `cloudflareaccess.com`. Red means that redirect is gone, so
+YouTrack may be reachable without Cloudflare Access: treat it as an exposure,
+not as an outage. Check the Access app and its policy, then that **Protect
+with Access** is still on for the tunnel hostname. A 403 from cloudflared is the
+fail-closed state (safe, but the app is broken). Restore the app or policy and
+the monitor returns to green.
+
+Other troubleshooting entries are not yet written (Step 9).
 
 ## Go-live checklist
 

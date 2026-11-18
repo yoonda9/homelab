@@ -107,6 +107,59 @@ def test_firewall_rollback_body() -> bool:
     return _report(not bad, f"firewall-rollback section orders stop-then-stage-0 (missing: {bad})")
 
 
+def _sub(body: str, title: str) -> str:
+    m = re.search(rf"^### {re.escape(title)}\s*$(.*?)(?=^##+ |\Z)", body, re.M | re.S)
+    return m.group(1) if m else ""
+
+
+def test_first_install_identity_route() -> bool:
+    s = _section(_body(), "First install")
+    pos = [s.find(x) for x in ("--limit docker_host", "C4a", "C5", "### Identity")]
+    checks = {
+        "route, C4a, C5, Identity all named": all(p >= 0 for p in pos),
+        "in that order": pos == sorted(pos) and all(p >= 0 for p in pos),
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"first install carries route, C4a, C5 then Identity in order (missing: {bad})")
+
+
+def test_identity_ordering() -> bool:
+    s = _sub(_section(_body(), "First install"), "Identity")
+    pos = {k: s.find(k) for k in ("C1, create the Access app", "tunnel public hostname", "**Protect with Access**", "C2:", "C6:", "C10:")}
+    vals = list(pos.values())
+    checks = {
+        "all identity steps present": all(v >= 0 for v in vals),
+        "app, hostname, Protect with Access, C2, C6, C10 in order": vals == sorted(vals) and all(v >= 0 for v in vals),
+        "Protect with Access stated as after app creation": re.search(r"Protect with Access\W+comes after the app", s) is not None,
+        "R3.2 fallback referenced": "R3.2" in s,
+        "fails closed": re.search(r"fails closed", s) is not None,
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"Identity orders app -> hostname -> Protect with Access -> C2/C6/C10 (failing: {bad})")
+
+
+def test_break_glass_body() -> bool:
+    s = _section(_body(), "Break-glass")
+    checks = {
+        "hosts entry line": re.search(r"^\s*192\.168\.1\.111 youtrack\.yoonnation\.com\s*$", s, re.M) is not None,
+        "admin + TOTP": re.search(r"admin", s) is not None and "TOTP" in s,
+        "R3.2 reference": "R3.2" in s,
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"break-glass has the hosts entry, admin + TOTP and R3.2 (missing: {bad})")
+
+
+def test_access_guard_troubleshooting() -> bool:
+    s = _sub(_section(_body(), "Troubleshooting"), "Access-guard monitor is red")
+    checks = {
+        "entry exists": bool(s.strip()),
+        "names cloudflareaccess.com 30x": "cloudflareaccess.com" in s and "30x" in s,
+        "says red means exposure": re.search(r"exposure", s) is not None,
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"troubleshooting explains the Access-guard red (missing: {bad})")
+
+
 def test_references_resolve() -> bool:
     """Every `just` recipe and repo path the runbook names exists."""
     body = _body()
@@ -137,6 +190,10 @@ def main() -> int:
         test_architecture_body(),
         test_first_install_body(),
         test_firewall_rollback_body(),
+        test_first_install_identity_route(),
+        test_identity_ordering(),
+        test_break_glass_body(),
+        test_access_guard_troubleshooting(),
         test_references_resolve(),
     ]
     total, passed = len(results), sum(results)
