@@ -357,7 +357,32 @@ services:
     volumes:
       - {{ docker_host_project_dir }}/blackbox/blackbox.yml:/etc/blackbox_exporter/blackbox.yml:ro
 
+  # --- Tailscale tagged device (gate 1484, DEC-009). Hosts svc:youtrack and proxies
+  # it to traefik:80 over the compose network (inside internal-allowlist's
+  # 172.16.0.0/12). Userspace networking: no ports, no network_mode, no cap_add, no
+  # devices. TS_AUTHKEY comes from the sibling .env (vault); it is read only at the
+  # first join (TS_AUTH_ONCE) and node state persists in the named volume. The serve
+  # config is mounted as a DIRECTORY because containerboot watches the directory.
+  # TS_HOSTNAME is generic on purpose: `youtrack` is the Service's name.
+  tailscale:
+    image: {{ docker_host_tailscale_image }}
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY:-}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=true
+      - TS_AUTH_ONCE=true
+      - TS_SERVE_CONFIG=/config/serve.json
+      - TS_HOSTNAME=ct111-tailscale
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - {{ docker_host_project_dir }}/tailscale:/config:ro
+    depends_on:
+      - traefik
+
 volumes:
+  tailscale-state:
   uptime-kuma-data:
   grafana-data:
   prometheus-data:

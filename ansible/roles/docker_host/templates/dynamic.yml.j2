@@ -123,7 +123,7 @@ http:
     # YouTrack (VM 112), internal-only, routed here because it is not in Docker.
     # headers: youtrack-headers, never security-headers (frameDeny breaks it).
     youtrack:
-      rule: "Host(`youtrack.{{ domain }}`)"
+      rule: "Host(`youtrack.{{ domain }}`) || Host(`{{ docker_host_youtrack_tsnet_host }}`)"
       entryPoints:
         - websecure
       service: youtrack
@@ -135,7 +135,7 @@ http:
 
     # Plain-HTTP twin the Cloudflare tunnel enters on (edge-terminated TLS, no tls).
     youtrack-web:
-      rule: "Host(`youtrack.{{ domain }}`)"
+      rule: "Host(`youtrack.{{ domain }}`) || Host(`{{ docker_host_youtrack_tsnet_host }}`)"
       entryPoints:
         - web
       service: youtrack

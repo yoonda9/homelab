@@ -472,6 +472,25 @@
     - { src: homepage-settings.yaml, dest: settings.yaml }
     - { src: homepage-widgets.yaml, dest: widgets.yaml }
 
+# The tailscale container's serve config (svc:youtrack). A directory bind mount that
+# containerboot watches, so it re-applies a changed serve.json by itself: there is
+# deliberately no handler and no RELOAD_CONTRACT row.
+- name: Create the Tailscale serve config directory
+  ansible.builtin.file:
+    path: "{{ docker_host_project_dir }}/tailscale"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Render the Tailscale serve config
+  ansible.builtin.template:
+    src: tailscale-serve.json.j2
+    dest: "{{ docker_host_project_dir }}/tailscale/serve.json"
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Bring up the Traefik smoke stack
   ansible.builtin.command:
     cmd: docker compose up -d --remove-orphans

@@ -69,6 +69,7 @@ STATIC = TEMPLATES / "traefik.yml.j2"
 DYNAMIC = TEMPLATES / "dynamic.yml.j2"
 PROM_SCRAPE = TEMPLATES / "prometheus.yml.j2"
 ENV = TEMPLATES / "env.j2"
+TS_SERVE = TEMPLATES / "tailscale-serve.json.j2"
 HOMEPAGE_SERVICES = TEMPLATES / "homepage-services.yaml.j2"
 MISE = REPO_ROOT / "mise.toml"
 
@@ -473,7 +474,7 @@ def test_no_plaintext_secrets() -> bool:
         for ln in _read(path).splitlines():
             # A real token value: 20+ token chars assigned to a CF/tunnel/token key.
             if re.search(
-                r'(?i)(cf_dns_api_token|cloudflare[_a-z]*token|tunnel_token)\s*[:=]\s*[A-Za-z0-9_\-]{20,}',
+                r'(?i)(cf_dns_api_token|cloudflare[_a-z]*token|tunnel_token|ts_authkey|tskey-)\s*[:=]?\s*[A-Za-z0-9_\-]{20,}',
                 ln,
             ) and not re.search(r'\{\{.*\}\}|\$\{', ln):
                 leaks.append(f"{path.name}: {ln.strip()[:60]}")
@@ -3811,7 +3812,7 @@ _WS_CONTROL_MARKER = re.compile(r'^[-+]|[-+]$')
 # inside a scalar and cannot manufacture a key.
 LINE_READ_TEMPLATES = (
     COMPOSE, STATIC, DYNAMIC, PROM_SCRAPE, ENV, HOMEPAGE_SERVICES, BLACKBOX_CONFIG,
-    PROM_RULES,
+    PROM_RULES, TS_SERVE,
 )
 
 
@@ -9281,8 +9282,14 @@ def test_no_floating_service_image_tags() -> bool:
     for var, value in images:
         # The tag is the segment after the LAST colon (registry host has no port
         # in any of these refs, so the last colon always separates the tag).
+        # An `@sha256:<64 hex>` digest pin is split off first (it holds a colon of
+        # its own); a malformed digest is floating-equivalent and reds.
+        digest_ok = True
+        if "@" in value:
+            value, digest = value.split("@", 1)
+            digest_ok = re.fullmatch(r'sha256:[0-9a-f]{64}', digest) is not None
         tag = value.rsplit(":", 1)[1] if ":" in value else ""
-        concrete = re.fullmatch(r'v?\d+\.\d+\.\d+(?:-[\w.]+)?', tag) is not None
+        concrete = digest_ok and re.fullmatch(r'v?\d+\.\d+\.\d+(?:-[\w.]+)?', tag) is not None
         if not concrete:
             floating.append(f"{var}={value!r}(tag={tag!r})")
     # There must be image defaults to check (guard against a vacuous pass).
@@ -9876,7 +9883,8 @@ def test_youtrack_route_shape() -> bool:
     X-Forwarded-Port "443").
     Both the websecure router and its :80 tunnel twin carry internal-allowlist +
     youtrack-headers and NEVER security-headers; the router has a certResolver;
-    its Host() equals the host of `youtrack_base_url`; and the backend URL equals
+    its Host() equals {host of `youtrack_base_url`, `docker_host_youtrack_tsnet_host`}
+    (the second is the svc:youtrack name the tailscale device proxies in on); and the backend URL equals
     the tofu address + `youtrack_listen_port`.
     """
     dynamic = _strip_comments(_read(DYNAMIC))
@@ -9905,12 +9913,24 @@ def test_youtrack_route_shape() -> bool:
         r'(?m)^youtrack_base_url:\s*https://([^/\s]+)',
         _read(ANSIBLE / "roles" / "youtrack" / "defaults" / "main.yml"),
     )
-    hosts = _rule_hosts(_router_rule(_router_block(dynamic, "youtrack")))
     dom = re.search(r'(?m)^domain:\s*(\S+)\s*$', _read(ANSIBLE / "group_vars" / "all" / "vars.yml"))
+    tsnet = re.search(
+        r'(?m)^docker_host_youtrack_tsnet_host:\s*(\S+)\s*$', _read(ROLE / "defaults" / "main.yml")
+    )
     want = base.group(1) if base else None
-    rendered = frozenset(h.replace("{{ domain }}", dom.group(1)) for h in hosts) if dom else frozenset()
-    if want is None or rendered != frozenset([want]):
-        failures.append(f"youtrack:Host({sorted(hosts)} vs {want})")
+    want_set = frozenset([want, tsnet.group(1)]) if want and tsnet else None
+    # BOTH routers answer exactly {base host, tsnet host}: the websecure router for
+    # the LAN, the :80 twin for the tailscale serve proxy (http://traefik:80).
+    for name in ("youtrack", "youtrack-web"):
+        got = _rule_hosts(_router_rule(_router_block(dynamic, name)))
+        rendered = frozenset(
+            h.replace("{{ domain }}", dom.group(1)).replace(
+                "{{ docker_host_youtrack_tsnet_host }}", tsnet.group(1) if tsnet else "<unset>"
+            )
+            for h in got
+        ) if dom else frozenset()
+        if want_set is None or rendered != want_set:
+            failures.append(f"{name}:Host({sorted(got)} vs {sorted(want_set or [])})")
     port = re.search(
         r'(?m)^youtrack_listen_port:\s*(\d+)',
         _read(ANSIBLE / "roles" / "youtrack" / "defaults" / "main.yml"),
@@ -10193,6 +10213,135 @@ def test_every_compose_service_bounds_its_logs() -> bool:
     return ok
 
 
+def _tailscale_image_default() -> str | None:
+    m = re.search(
+        r'(?m)^docker_host_tailscale_image:\s*"?([^"\s#]+)', _read(ROLE / "defaults" / "main.yml")
+    )
+    return m.group(1) if m else None
+
+
+def test_tailscale_image_pinned_by_digest_v196_plus() -> bool:
+    """The tailscale image is digest-pinned and at least v1.96.
+
+    v1.96+ is what keeps `TS_EXPERIMENTAL_SERVICE_AUTO_ADVERTISEMENT` behaviour: the
+    Service stays advertised across container restarts. A tag-only pin is mutable;
+    an older tag silently loses the advertisement after a restart.
+    """
+    value = _tailscale_image_default()
+    m = re.fullmatch(
+        r'tailscale/tailscale:v(\d+)\.(\d+)\.(\d+)@sha256:[0-9a-f]{64}', value or ""
+    )
+    floor = bool(m) and (int(m.group(1)), int(m.group(2))) >= (1, 96)
+    ok = bool(m) and floor
+    print(f"{'OK' if ok else 'FAIL'}: tailscale image digest-pinned and >= v1.96 (value={value!r})")
+    return ok
+
+
+TAILSCALE_KEYS = {"image", "restart", "logging", "environment", "volumes", "depends_on"}
+
+
+def test_tailscale_service_block() -> bool:
+    """The `tailscale` compose service: userspace, no inbound surface, wired config.
+
+    Allowed keys are exactly TAILSCALE_KEYS (no ports, network_mode, cap_add, devices:
+    userspace networking needs none, and a published port or host netns is an
+    inbound door). The effective env (last wins, via `_service_env_map`) must carry
+    TS_USERSPACE=true, TS_AUTH_ONCE=true, a TS_STATE_DIR equal to the container side
+    of the named-volume mount, a TS_SERVE_CONFIG whose directory is the container
+    side of the bind mount of the render task's `dest` directory, a TS_HOSTNAME that
+    is not `youtrack` (that name would collide with the Service), and a TS_AUTHKEY
+    that is a ${TS_AUTHKEY...} reference whose .env line comes from the vault.
+    """
+    compose = _read(COMPOSE)
+    block = _compose_service_block(compose, "tailscale")
+    present = bool(block)
+    keys, unreadable = _service_key_lines(block)
+    extra = sorted(set(keys) ^ TAILSCALE_KEYS)
+    keys_ok = present and not extra and not unreadable
+    no_ports = _service_published_ports(block) is None
+    env = _service_env_map(compose, "tailscale")
+    mounts = _service_mount_map(block)
+    state_dir = env.get("TS_STATE_DIR")
+    state_ok = (
+        state_dir is not None and mounts.get(state_dir) == "tailscale-state"
+        and re.search(r'(?m)^  tailscale-state:\s*$', compose) is not None
+    )
+    task = _render_task_block(_read(TASKS), "tailscale-serve.json.j2")
+    dest = re.search(r'(?m)^\s*dest:\s*(\S.*?)\s*$', task)
+    serve = env.get("TS_SERVE_CONFIG")
+    serve_ok = False
+    if dest and serve and serve != UNREADABLE and dest.group(1) != UNREADABLE:
+        host_dir = _norm_path(dest.group(1)).rsplit("/", 1)[0]
+        serve_ok = (
+            serve.rsplit("/", 1)[0] == _bind_mount_target(block, host_dir)
+            and mounts.get(serve.rsplit("/", 1)[0], "") == host_dir
+        )
+    flags_ok = env.get("TS_USERSPACE") == "true" and env.get("TS_AUTH_ONCE") == "true"
+    host = env.get("TS_HOSTNAME")
+    host_ok = bool(host) and host != UNREADABLE and "youtrack" not in host
+    key_ok = (
+        re.match(r'\$\{TS_AUTHKEY[:}\-]', env.get("TS_AUTHKEY", "") or "") is not None
+        and "vault_tailscale_ct111_authkey" in (_env_assignments(_read(ENV)).get("TS_AUTHKEY") or "")
+    )
+    stripped = _strip_comments(block)
+    depends = "traefik" in _param_values(stripped, "depends_on") or re.search(
+        r'(?m)^\s*traefik:\s*$', _indented_block(stripped, "depends_on")
+    ) is not None
+    ok = (keys_ok and no_ports and state_ok and serve_ok and flags_ok and host_ok
+          and key_ok and depends)
+    print(
+        f"{'OK' if ok else 'FAIL'}: tailscale service block (present={present}, "
+        f"keys_ok={keys_ok} (unexpected={extra}, unreadable={unreadable}), "
+        f"no_ports={no_ports}, state_dir={state_ok}, serve_config={serve_ok}, "
+        f"flags={flags_ok}, hostname={host_ok}, authkey={key_ok}, depends_on_traefik={depends})"
+    )
+    return ok
+
+
+def test_tailscale_serve_config_shape() -> bool:
+    """tailscale-serve.json.j2 parses and serves exactly svc:youtrack over HTTPS.
+
+    Go field names of ipn.ServeConfig. Exactly one Service, TCP 443 with HTTPS,
+    one Web host (the tsnet-host reference + :443) proxying `/` to http://traefik:80,
+    and no AllowFunnel / Foreground (nothing is exposed publicly).
+    """
+    text = _read(TS_SERVE) if TS_SERVE.exists() else ""
+    failures = []
+    try:
+        doc = yaml.load(_neutralise_refs(text), Loader=_StrictLoader) if text else None
+    except yaml.YAMLError as exc:
+        doc, failures = None, [f"parse:{type(exc).__name__}"]
+    services = doc.get("Services") if isinstance(doc, dict) else None
+    if not isinstance(services, dict) or set(services) != {"svc:youtrack"}:
+        failures.append(f"Services={sorted(services) if isinstance(services, dict) else services!r}")
+        svc = {}
+    else:
+        svc = services["svc:youtrack"]
+    tcp = svc.get("TCP") if isinstance(svc, dict) else None
+    if not (isinstance(tcp, dict) and set(tcp) == {"443"} and tcp["443"] == {"HTTPS": True}):
+        failures.append(f"TCP={tcp!r}")
+    web = svc.get("Web") if isinstance(svc, dict) else None
+    if not (isinstance(web, dict) and len(web) == 1):
+        failures.append(f"Web={web!r}")
+    else:
+        (hostport, spec), = web.items()
+        if not re.fullmatch(
+            r'\{\{\s*docker_host_youtrack_tsnet_host\s*\}\}:443', re.sub(r"^'<REF>'", "{{ docker_host_youtrack_tsnet_host }}", hostport)
+        ) and hostport != "<REF>:443":
+            failures.append(f"Web host={hostport!r}")
+        handlers = spec.get("Handlers") if isinstance(spec, dict) else None
+        if not (isinstance(handlers, dict) and set(handlers) == {"/"}
+                and handlers["/"] == {"Proxy": "http://traefik:80"}):
+            failures.append(f"Handlers={handlers!r}")
+    if re.search(r'AllowFunnel|Foreground', text):
+        failures.append("funnel/foreground")
+    if text and re.search(r'\{\{\s*docker_host_youtrack_tsnet_host\s*\}\}:443', text) is None:
+        failures.append("host reference")
+    ok = bool(text) and not failures
+    print(f"{'OK' if ok else 'FAIL'}: tailscale serve config shape (present={bool(text)}, failures={failures})")
+    return ok
+
+
 def main() -> int:
     results = [
         test_role_structure_exists(),
@@ -10255,6 +10404,9 @@ def main() -> int:
         test_templates_render_line_for_line(),
         test_no_undeclared_conditional_region(),
         test_every_compose_service_bounds_its_logs(),
+        test_tailscale_image_pinned_by_digest_v196_plus(),
+        test_tailscale_service_block(),
+        test_tailscale_serve_config_shape(),
     ]
     total, passed = len(results), sum(results)
     if passed == total:
