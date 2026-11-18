@@ -357,3 +357,12 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed: runbook-upgrade-restore-firewall-rollback, commit a4ab9f5)
 - DONE: 3c93 (Step 9 upgrade/restore/firewall-rollback) closed. Critic re-ran shape guard 15/15; diff docs plus guard only; claims checked against upgrade_guard.py, yt-bootstrap --dry-run and the tofu stage var; mutants red.
 - Remaining ready code rows: 60de (add second person), 7efe (traefik no-forwarded-trust guard); 008b unblocks after 60de. Gates 48d2, bcf4, 1484 stay operator-only. Advancing.
+
+## Queue master note (queue.advance after 3c93 closed, a4ab9f5)
+- Step 9 code row runbook-upgrade-restore-firewall-rollback (3c93) is closed. Step 9 stays current: 008b (go-live checklist) waits on 60de, and the Step 9 gates (aa0d, 49ab) are operator-only.
+- Ready rows per `ralph tools task ready --all`: 60de (Step 9 runbook-add-second-person, in the current step) and 7efe (Step 3 traefik-no-forwarded-trust-guard, deploy-independent guard from the operator note).
+- Published tasks.ready for task-1794967630-60de first (Step 9 wave). 7efe follows; 008b unblocks after 60de.
+
+## Finalizer note (review.passed: runbook-add-second-person, commit 5574a78)
+- DONE: 60de (Step 9 runbook-add-second-person) closed. Critic re-ran shape guard 16/16; diff matches Step 9 acceptance (6 steps, D15/DEC-007 grant, not-a-go-live, never run); heading and D15 mutants red, restored, tree clean.
+- Remaining ready code rows: 008b (go-live checklist, now unblocked), 7efe (traefik no-forwarded-trust guard). Gates 48d2, bcf4, 1484 stay operator-only. Advancing.
