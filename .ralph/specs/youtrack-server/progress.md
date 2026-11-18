@@ -429,3 +429,11 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 - Filed `dec008-single-account` (task-1794975677-a713, P3, key code-assist:youtrack-server:step-04:dec008-single-account) and routed it (tasks.ready).
 - Filed the Step 8 gate `gate-runner-adopts-vm-harden` (task-1794975677-c3f3, P4, key code-assist:youtrack-server:step-08:gate-runner-adopts-vm-harden); prerequisite 8d03 done, so its --check --diff baseline is the one comment line. 49ab still does not depend on it.
 - Gate 1484 untouched (operator-deferred). Nothing else is deploy-independent: after a713, park.
+
+## dec008-single-account (task a713), 2026-11-18
+Guard flipped first (red 3 tests), runbook/design/plan/summary reworded, guard 17/17. Seats 3->2 (4->3). Mutants (snapshot/restore via /bin/cp -f from mktemp -d):
+- M1 restore "non-default admin login made in C5" in Break-glass: FAIL break-glass (missing admin + TOTP, non-default spelling gone)
+- M2 drop yoonda from the C5 item: FAIL first install (missing 'C5 item names yoonda and the Access email')
+- M3 reinsert "random discarded password" in Identity C6 item: FAIL first install (missing 'Identity C6 item has no discarded password')
+- M4 second-person step 3 away from "random discarded password": FAIL Add the second person (step order arm)
+just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (logs/plex-latency.jsonl is gitignored and absent in this worktree; unrelated).
