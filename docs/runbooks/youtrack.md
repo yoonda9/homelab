@@ -55,15 +55,25 @@ Operator-run, in this order:
    before any user exists; enrol TOTP. Then check that *Update Info* shows the
    update check on and that JetBrains AI is off.
 8. Identity (next subsection), then the REST bootstrap (the Bootstrap subsection below).
-9. C4c, the tailnet path (DEC-007; operator-run, after the Step 3 gate lands the
-   code): a Tailscale container on CT 111 joins the tailnet as `youtrack`
-   (userspace networking, tagged auth key from the vault) and serves
-   `https://youtrack.taile69cf7.ts.net`, handed to Traefik's youtrack route.
-   Add that URL to Hub's YouTrack service URLs (the base URL stays
-   `https://youtrack.yoonnation.com`). If the C2 OIDC app exists, also add the
-   URL there as a second redirect URL; while OIDC is deferred (DEC-011) the
-   OIDC gate adds it instead. From an off-LAN tailnet device,
-   `curl -sI https://youtrack.taile69cf7.ts.net/` must show SAMEORIGIN and HSTS.
+9. C4c, the tailnet path (DEC-007, DEC-009; operator-run, after the Step 3 gate
+   lands the code): a Tailscale container on CT 111 joins the tailnet as a
+   generic tagged device (`tag:ct111`, hostname not `youtrack`; userspace
+   networking, persistent state volume, `TS_AUTHKEY` from
+   `vault_tailscale_ct111_authkey`) and hosts the Tailscale Service
+   `svc:youtrack` (VIP 100.85.72.118) on HTTPS 443, proxying to Traefik's web
+   entrypoint, which answers for Host `youtrack.taile69cf7.ts.net` on both
+   youtrack routers. In order:
+   1. `ansible-playbook site.yml --limit docker_host` (from `ansible/`).
+   2. Approve the host for `svc:youtrack` on the admin console Services page,
+      unless `autoApprovers.services` already covers `tag:ct111`.
+   3. Add `https://youtrack.taile69cf7.ts.net` to Hub's YouTrack service URLs
+      (the base URL stays `https://youtrack.yoonnation.com`). If the C2 OIDC
+      app exists, also add the URL there as a second redirect URL; while OIDC
+      is deferred (DEC-011) the OIDC gate adds it instead.
+   4. From an off-LAN tailnet device,
+      `curl -sI https://youtrack.taile69cf7.ts.net/` must show SAMEORIGIN and
+      HSTS. If the VIP does not answer, add the grant `autogroup:member` ->
+      `svc:youtrack` tcp:443 (D15).
    No DNS override and no subnet route are involved. This is also the phone
    app's path: the app cannot pass Cloudflare Access (D6, DEC-012), so set its
    server URL to `https://youtrack.taile69cf7.ts.net` and use "Log in with

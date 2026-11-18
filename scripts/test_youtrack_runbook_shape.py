@@ -139,6 +139,8 @@ def test_first_install_identity_route() -> bool:
         "in that order": pos == sorted(pos) and all(p >= 0 for p in pos),
         "C4a absent (split DNS stays dropped, DEC-004)": "C4a" not in _body() and "split dns" not in _body().lower() and "split-dns" not in _body().lower(),
         "C4c ts.net node present (DEC-007)": "C4c" in s and "youtrack.taile69cf7.ts.net" in s and "tailscale" in s.lower(),
+        "C4c hosts the Tailscale Service svc:youtrack (DEC-009)": "svc:youtrack" in s,
+        "C4c no longer says the container joins as `youtrack`": "joins the tailnet as `youtrack`" not in s,
     }
     ident = _sub(s, "Identity")
     c5 = re.search(r"^7\. C5:.*?(?=^8\. )", s, re.M | re.S)
