@@ -188,6 +188,20 @@ def test_configure_task() -> bool:
     return _report(not bad, f"configure.yml matches design 4.4 row 4 (failing: {bad})")
 
 
+def test_configure_removes_stale_jvmoptions() -> bool:
+    """configure -J options accumulate (measured on VM 112); a dropped entry stays active
+    unless youtrack.jvmoptions is deleted before the run, after the stop, under the same guard."""
+    t = _read("tasks/configure.yml")
+    tasks = re.split(r"(?m)^- name:", t)[1:]
+    rm = [i for i, b in enumerate(tasks)
+          if re.search(r"state:\s*absent", b) and "{{ youtrack_root }}/conf/youtrack.jvmoptions" in b
+          and "youtrack_configure_wanted | bool" in b]
+    run = [i for i, b in enumerate(tasks) if "docker run --rm" in b]
+    stop = [i for i, b in enumerate(tasks) if "compose.yml stop" in b]
+    ok = bool(rm and run and stop) and stop[0] < rm[0] < run[0]
+    return _report(ok, f"configure.yml deletes stale jvmoptions between stop and run (rm={rm}, stop={stop}, run={run})")
+
+
 def test_no_ungraceful_docker_stop() -> bool:
     bad = []
     for f in sorted((ROLE / "tasks").glob("*.yml")):

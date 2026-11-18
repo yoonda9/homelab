@@ -30,6 +30,14 @@
   changed_when: true
   failed_when: false
 
+# configure -J options accumulate across calls (measured on VM 112); dropping an entry
+# from youtrack_jvm_options would leave its line active. Rebuild the file from the wanted list.
+- name: Remove the generated jvmoptions so configure rebuilds it from the wanted list only
+  ansible.builtin.file:
+    path: "{{ youtrack_root }}/conf/youtrack.jvmoptions"
+    state: absent
+  when: youtrack_configure_wanted | bool
+
 - name: Run configure (base URL and JVM options in one call)
   ansible.builtin.command: >-
     docker run --rm -v {{ youtrack_root }}/conf:/opt/youtrack/conf
