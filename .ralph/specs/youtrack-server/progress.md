@@ -229,3 +229,25 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed, dec004-residual-tailnet-claims)
 - DONE: dec004-residual-tailnet-claims (task-1794965518-612f), commit fb15e13: docs-only rewordings under DEC-004/R2.4; DEC-005 filed (phone-via-Access unmeasured, D6); runbook shape 11 passed, no test lines touched. Task closed.
 - Remaining: gate 1286 (operator); 48d2 blocked by 1286. Unstarted: Step 5 REST bootstrap code rows, then deploy-independent rows of Steps 6-7, 9. Advancing for the queue master.
+
+## Operator note (2026-11-18T02:10Z, DEC-006: amends DEC-004/DEC-005)
+- C4a (split DNS) stays dropped. The "no tailnet path" part of DEC-004, and DEC-005's LAN-only agents, are now PROVISIONAL: the candidate path is youtrack.taile69cf7.ts.net through a Tailscale container on CT 111 in front of Traefik (details in DEC-006).
+- The operator decides at gate 1286's close. During the wizard, D8 now also records whether Hub accepts https://youtrack.taile69cf7.ts.net as an additional service URL.
+- Until then: 2dfc8ed and fb15e13 stand; file and build nothing for the ts.net path, and do not re-flip the runbook guard pins. Step 5's deploy-independent rows are unaffected (bootstrap runs from a LAN machine either way).
+
+## Queue master note (queue.advance after dec004-residual-tailnet-claims fb15e13)
+- Ready set was gate 1286 only (operator-only, untouched, open). 48d2 blocked by 1286.
+- Cut Step 5's deploy-independent wave per plan.md (plan gate rule: a gate row does not block the next step's code rows):
+  - bootstrap-yaml task-1794965655-cad3 (ready)
+  - bootstrap-script-and-fake-server-tests task-1794965655-dbb5 (ready)
+  - token-literal-repo-guard task-1794965655-991e (ready)
+  - runbook-bootstrap-section task-1794965655-aa01 (ready)
+  - justfile-yt-bootstrap task-1794965655-867e (should be blocked by dbb5; see defect below)
+  - gate-bootstrap-run task-1794965655-bcf4 (operator-only; should be blocked by all five code rows + 1286; see defect below)
+- DEFECT: the CLI has no task update/delete, and the ralph MCP store does not see CLI-created rows, so 867e and bcf4 were filed with a mangled --blocked-by value (the id was read from the wrong output line). Both are fail-closed: their blocker IDs never resolve, so neither shows in ready. Fix by hand in the task store (point 867e at dbb5; point bcf4 at cad3, dbb5, 867e, 991e, aa01, 1286) or re-file them.
+- Published tasks.ready for task-1794965655-cad3 first: the script and its tests read the youtrack_bootstrap block.
+- Gate 1286 is not touched and not closed.
+
+## Finalizer note (review.passed: bootstrap-yaml, commit 6bfc7c1)
+- DONE: bootstrap-yaml task-1794965655-cad3 closed. Block byte-matches design 5.4 (only <operator-login> -> david, documented); guard 7/7 rc=0; scope 2 files. Pre-existing plex-latency failure accepted.
+- Remaining ready: dbb5 (script + fake-server tests), 991e (token-literal guard), aa01 (runbook section). 867e and bcf4 still carry mangled blockers (fail-closed). Gate 1286 untouched. Advancing.
