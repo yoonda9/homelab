@@ -1,19 +1,14 @@
 # Progress: YouTrack Server on VM 112
 
 ## Current Step
-Step 4 — ⛔ Off-LAN access and identity (C1, C2, C6, C10): wave materialized 2026-11-18 by the strategist on the operator's `ralph run --continue` (`build.start`, loop `primary-20261118-011451`; DEC-002: resume = build, gate 1286 stays open and operator-only). Rows: `runbook-identity-breakglass` (`task-1794964713-067b`, P3, ready, routed first) and the operator gate `gate-cloudflare-oidc-monitors` (`task-1794964713-48d2`, P4, blocked by 067b and by gate 1286). Step 3's live half (gate `task-1794963788-1286`) runs in parallel under the operator; its code half (e62ba7c) is reviewed and done.
-Ready order after 067b: runner-check-baseline (`task-1794961839-8d03`, P4, Step 8 prerequisite, released by DEC-002), then Step 5's deploy-independent rows (queue master cuts them from plan.md when 067b closes).
-Loop-scoping note: 8d03 and 1286 carry earlier loop ids, so a bare `ralph tools task ready` shows only this loop's rows; use `ralph tools task ready --all` (`task show`/`task start <id>` are not scoped).
-Steps 1 and 2: DONE 2026-11-18 (see Completed Steps). Step 3: code half done, live half open (1286).
+Step 4 follow-up (DEC-008) on the operator's `ralph run --continue` (`build.start`, loop `primary-20261118-041750`, strategist 2026-11-18). Routed first: `dec008-single-account` (`task-1794975677-a713`, P3, ready): one operator account, the wizard admin `yoonda` (display name David), is both the daily OIDC login and the break-glass admin; docs + runbook guard re-pin only, deploy-independent. It is the ONLY buildable row; everything else open is an operator gate: 48d2 (Step 4 C1/C2/C6/C10), bcf4 (Step 5, open only for X5's first 02:00 archive), 1484 (ts.net node, DEFERRED by the operator: tailnet policy and tagged key not done, no code yet), c3f3 (Step 8, filed this resume), and the blocked 10bb / 8f94 / aa0d / 49ab. When a713 closes, the queue master parks (queue.empty) rather than routing a gate.
+7ee7 (`youtrack-web-forwarded-port`) closed this resume: commit 6ef99ea (another session) carries X-Forwarded-Port "443" and the guard arm; verified here 60/60 and the drop mutant reds (1/60, `youtrack-headers`), template restored clean. Its live re-check rides the next docker_host gate (48d2 or 1484).
+Loop-scoping note: rows from earlier loops are invisible to a bare `ralph tools task ready`; use `--all` (`task show`/`task start <id>` are not scoped).
+Steps 1, 2 DONE; Step 3 code done (live halves: 1484 deferred); Steps 5-7, 9 code rows done, gates open (see Completed Steps and the finalizer notes below).
 
 ## Active Wave
-- Step 4 code row: `runbook-identity-breakglass` (`task-1794964713-067b`, P3, ready, routed 2026-11-18). First install gains the route/C4a/C5 sub-steps and a `### Identity` subsection (C1 order with Protect-with-Access last, C2 + R3.2 fallback, C6, C10); Break-glass filled (hosts entry `192.168.1.111 youtrack.yoonnation.com`, admin + TOTP); Troubleshooting gains the Access-guard-red entry; guard rows pin hosts-entry line, admin + TOTP, Protect-with-Access ordering, R3.2 reference, Access-guard meaning; four mutants.
-- Step 4 gate row: `gate-cloudflare-oidc-monitors` (`task-1794964713-48d2`, P4, ⛔ operator; blocked by 067b and 1286). C1 → C2 → C6 → C10, fail-closed and liveness drills, break-glass, phone; measure D2/D6/D12 under Verification Notes.
-- Step 3 gate row: `gate-ct111-route-dns-wizard` (`task-1794963788-1286`, P4, ⛔ operator; ready, code half e62ba7c done). Live half: `ansible-playbook site.yml --limit docker_host`, C4a, C5; record D4/D7/D8 under Verification Notes. The loop does not run or close it.
-- Step 8 prerequisite: `runner-check-baseline` (`task-1794961839-8d03`, P4, ready; released by DEC-002; code-only, VM 120 untouched until the operator's next `play-runner`).
-- Closed gates: Step 1 `task-1794955204-fcc7`, Step 2 `task-1794957751-824d` (results under Verification Notes).
-- Step 2 wave (all closed 2026-11-17/18): 0b6c, 5b46, 81c5, 6f79, 5002, 65e2, 73f3, f986, 59ac; see Completed Steps.
-- Step 1 wave details: see `plan.md` Step 1 table and `ralph tools task list`.
+- `dec008-single-account` (`task-1794975677-a713`, P3, ready, routed 2026-11-18). Guard first in `scripts/test_youtrack_runbook_shape.py`: the Break-glass pin `vault \(the non-default admin login made in C5\)` flips to a `yoonda` pin plus a whole-body absence arm for "non-default admin"; First install gains arms (C5 names `yoonda` and "Access email"; the Identity C6 item has no "discarded password"); the second-person pin on "random discarded password" stays. Then the runbook (First install 7, Identity 5, Break-glass 2, Add the second person step 3 + seats 2→3), design (R3.1, R3.3, C5, C6, §4.9 item 6, security row, §5.5, §5.6 seats 2 of 10), plan (Step 3 C5, Step 4 C6, Step 5 YAML) and summary. Four mutants, FAIL lines recorded here. One commit.
+- Operator gates (not routed): 48d2, bcf4 (X5 only), 1484 (deferred), c3f3 (Step 8, new), 10bb, 8f94, aa0d, 49ab.
 
 ## Verification Notes
 (Builders append: task key → guard file, mutants tried and the FAIL line each produced, `just test` summary line, commit SHA.)
@@ -419,3 +414,18 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 
 ## Operator note (2026-11-18, DEC-008: one operator account)
 - The wizard admin was renamed to david (not an obscure login) and keeps password + TOTP. The operator chose ONE account: david is the daily login (Cloudflare OIDC from Step 4) and the break-glass admin. No separate human account is created in C6. File the deploy-independent docs row dec008-single-account (scope in DEC-008) on the next resume.
+
+## Operator note (2026-11-18, DEC-009: svc:youtrack is a Tailscale Service)
+- youtrack.taile69cf7.ts.net is the operator-created Tailscale Service svc:youtrack (VIP 100.85.72.118, no host yet). Gate 1484 (task-1794967208-1484) builds a tagged, generically named Tailscale container on CT 111 that HOSTS the Service (tailscale serve --service=svc:youtrack --https=443 to Traefik's web entrypoint), not a device named youtrack. Details in DEC-009. The Hub step is already done.
+
+## Operator note (2026-11-18, before ralph run --continue)
+- Gate 1484 (ts.net / svc:youtrack) is DEFERRED by the operator: tailnet policy (tag:ct111, Service auto-approval, grant) and the tagged auth key are not done. It stays open; do not park on it and do not write its code yet.
+- 7ee7 (youtrack-web-forwarded-port): its code is ALREADY COMMITTED by another session in 6ef99ea (X-Forwarded-Port "443" + guard). Verify that commit against 7ee7's acceptance; do not re-implement. Its live demo still lands with the next docker_host gate (48d2 or 1484).
+- Gate bcf4 is open only for X5 (first 02:00 archive); the operator's agent checks it tomorrow and closes it.
+- Deploy-independent work for this resume: dec008-single-account (docs row, scope in DEC-008; operator login is yoonda), and the Step 8 gate is still unfiled (strategist's call). Then park if only operator gates remain.
+
+## Strategist note (2026-11-18, operator's `--continue`, loop primary-20261118-041750)
+- Closed 7ee7 against 6ef99ea (verified: guard 60/60; drop-mutant FAIL `youtrack route shape (failures=['youtrack-headers'])`, 1/60; restored clean). Not re-implemented, per the operator note.
+- Filed `dec008-single-account` (task-1794975677-a713, P3, key code-assist:youtrack-server:step-04:dec008-single-account) and routed it (tasks.ready).
+- Filed the Step 8 gate `gate-runner-adopts-vm-harden` (task-1794975677-c3f3, P4, key code-assist:youtrack-server:step-08:gate-runner-adopts-vm-harden); prerequisite 8d03 done, so its --check --diff baseline is the one comment line. 49ab still does not depend on it.
+- Gate 1484 untouched (operator-deferred). Nothing else is deploy-independent: after a713, park.
