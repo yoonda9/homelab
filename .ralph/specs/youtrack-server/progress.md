@@ -192,3 +192,7 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 
 
 - code-assist:youtrack-server:step-04:runbook-identity-breakglass (`task-1794964713-067b`) — guard scripts/test_youtrack_runbook_shape.py (11 rows, +4). Mutants: drop hosts-entry line -> `FAIL: break-glass has the hosts entry, admin + TOTP and R3.2 (missing: ['hosts entry line'])`; drop TOTP -> same row `missing: ['admin + TOTP']`; Protect-with-Access step reworded -> `FAIL: Identity orders app -> hostname -> Protect with Access ...`; drop R3.2 -> `failing: ['R3.2 fallback referenced']`; drop "exposure" meaning -> `FAIL: troubleshooting explains the Access-guard red (missing: ['says red means exposure'])`. Restored PASS 11/11. `just test`: 63/64 OK; only failure scripts/test_plex_latency_runbook_shape.py (unrelated, file absent in worktree).
+
+## Finalizer note (review.passed, runbook-identity-breakglass)
+- DONE: runbook-identity-breakglass (task-1794964713-067b), review.passed: runbook shape 11/11, mutants killed; docs + guard only. Task closed.
+- Remaining: runner-check-baseline (8d03) ready; gate 1286 (operator, open); gate-cloudflare-oidc-monitors (48d2) blocked by 1286. Advancing for the queue master.
