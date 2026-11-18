@@ -134,11 +134,16 @@ def _sub(body: str, title: str) -> str:
 def test_first_install_identity_route() -> bool:
     s = _section(_body(), "First install")
     pos = [s.find(x) for x in ("--limit docker_host", "192.168.1.111 youtrack.yoonnation.com", "C5", "### Identity")]
+    # The C4c numbered step alone: the ts.net URL also appears under Agent access,
+    # so a section-wide search would pass with the C4c step naming any host.
+    c4c_m = re.search(r"^\d+\. C4c\b.*?(?=^\d+\. |^### |\Z)", s, re.M | re.S)
+    c4c = c4c_m.group(0) if c4c_m else ""
     checks = {
         "route, hosts entry, C5, Identity all named": all(p >= 0 for p in pos),
         "in that order": pos == sorted(pos) and all(p >= 0 for p in pos),
         "C4a absent (split DNS stays dropped, DEC-004)": "C4a" not in _body() and "split dns" not in _body().lower() and "split-dns" not in _body().lower(),
-        "C4c ts.net node present (DEC-007)": "C4c" in s and "youtrack.taile69cf7.ts.net" in s and "tailscale" in s.lower(),
+        "C4c ts.net node present (DEC-007), named in the C4c step itself": "youtrack.comet-wrasse.ts.net" in c4c and "tailscale" in c4c.lower(),
+        "the pre-rename tailnet name is gone from the whole runbook (renamed 2026-11-18)": "taile69cf7" not in _body(),
         "C4c hosts the Tailscale Service svc:youtrack (DEC-009)": "svc:youtrack" in s,
         "C4c no longer says the container joins as `youtrack`": "joins the tailnet as `youtrack`" not in s,
     }
@@ -173,7 +178,7 @@ def test_break_glass_body() -> bool:
         "admin + TOTP": re.search(r"vault \(the yoonda admin made in C5", s) is not None and "TOTP" in s,
         "non-default admin spelling gone from the whole runbook (DEC-008)": "non-default admin" not in _body(),
         "no C4a / split DNS (DEC-004 stays)": "C4a" not in s and "split" not in s.lower(),
-        "ts.net path named as an alternative (DEC-007)": "youtrack.taile69cf7.ts.net" in s and "tailnet" in s.lower(),
+        "ts.net path named as an alternative (DEC-007)": "youtrack.comet-wrasse.ts.net" in s and "tailnet" in s.lower(),
         "Hub login throttled": re.search(r"Hub login\s+form is throttled", s) is not None,
         "R3.2 reference": "R3.2" in s,
     }
@@ -222,7 +227,7 @@ def test_agent_access_body() -> bool:
         "env-expansion form": '"Authorization": "Bearer ${YT_MCP_TOKEN}"' in s and ".mcp.json" in s,
         "headersHelper alternative": "headersHelper" in s,
         "endpoints: LAN hosts entry and ts.net": "https://youtrack.yoonnation.com/mcp" in s
-        and "https://youtrack.taile69cf7.ts.net/mcp" in s,
+        and "https://youtrack.comet-wrasse.ts.net/mcp" in s,
         "no literal token on the command line": re.search(r"never .{0,60}command line", low, re.S) is not None
         and "~/.claude.json" in s,
         "checked with claude mcp list": "claude mcp list" in s,

@@ -61,22 +61,22 @@ Operator-run, in this order:
    networking, persistent state volume, `TS_AUTHKEY` from
    `vault_tailscale_ct111_authkey`) and hosts the Tailscale Service
    `svc:youtrack` (VIP 100.85.72.118) on HTTPS 443, proxying to Traefik's web
-   entrypoint, which answers for Host `youtrack.taile69cf7.ts.net` on both
+   entrypoint, which answers for Host `youtrack.comet-wrasse.ts.net` on both
    youtrack routers. In order:
    1. `ansible-playbook site.yml --limit docker_host` (from `ansible/`).
    2. Approve the host for `svc:youtrack` on the admin console Services page,
       unless `autoApprovers.services` already covers `tag:ct111`.
-   3. Add `https://youtrack.taile69cf7.ts.net` to Hub's YouTrack service URLs
+   3. Add `https://youtrack.comet-wrasse.ts.net` to Hub's YouTrack service URLs
       (the base URL stays `https://youtrack.yoonnation.com`). If the C2 OIDC
       app exists, also add the URL there as a second redirect URL; while OIDC
       is deferred (DEC-011) the OIDC gate adds it instead.
    4. From an off-LAN tailnet device,
-      `curl -sI https://youtrack.taile69cf7.ts.net/` must show SAMEORIGIN and
+      `curl -sI https://youtrack.comet-wrasse.ts.net/` must show SAMEORIGIN and
       HSTS. If the VIP does not answer, add the grant `autogroup:member` ->
       `svc:youtrack` tcp:443 (D15).
    No DNS override and no subnet route are involved. This is also the phone
    app's path: the app cannot pass Cloudflare Access (D6, DEC-012), so set its
-   server URL to `https://youtrack.taile69cf7.ts.net` and use "Log in with
+   server URL to `https://youtrack.comet-wrasse.ts.net` and use "Log in with
    Browser" (yoonda password + TOTP).
 
 ### Identity
@@ -154,7 +154,7 @@ Operator-run (C7). Claude Code reaches YouTrack as the `agent` user through
 `/mcp`, with a named permanent token that lives only in the client's secret
 store. Agents connect from a LAN machine (the hosts entry in First install,
 `https://youtrack.yoonnation.com/mcp`) or from a tailnet laptop
-(`https://youtrack.taile69cf7.ts.net/mcp`). Token auth involves no redirects, so
+(`https://youtrack.comet-wrasse.ts.net/mcp`). Token auth involves no redirects, so
 neither needs more.
 
 1. Mint a named token for `agent` (see Revoke and mint below) and put it
@@ -365,7 +365,7 @@ procedure; it never runs it.
    `just yt-bootstrap` (operator-run, with a minted session token, deleted
    afterwards; see Bootstrap).
 5. Set up the phone app over the tailnet: server URL
-   `https://youtrack.taile69cf7.ts.net` (it cannot pass Cloudflare Access,
+   `https://youtrack.comet-wrasse.ts.net` (it cannot pass Cloudflare Access,
    DEC-012).
 6. Verify their OIDC login on the LAN (hosts entry) and off-LAN.
 
@@ -376,7 +376,7 @@ Seats go from 2 to 3 and `humans` from 1 member to 2.
 Use this when Cloudflare is out of the path (Access outage, a broken OIDC app)
 or the OIDC login fails. With Cloudflare down, reach YouTrack from the LAN with
 the hosts entry below, or from a tailnet device at
-`https://youtrack.taile69cf7.ts.net` (C4c; it does not touch Cloudflare).
+`https://youtrack.comet-wrasse.ts.net` (C4c; it does not touch Cloudflare).
 
 1. On the operator machine add this hosts entry, so the name resolves to
    Traefik on the LAN and skips the tunnel:
@@ -393,7 +393,7 @@ the hosts entry below, or from a tailnet device at
 
 Agents (Claude Code with the bot token) reach `/mcp` the same way: from a LAN
 machine with the hosts entry, or from a tailnet laptop at
-`https://youtrack.taile69cf7.ts.net/mcp`. Token auth involves no redirects, so
+`https://youtrack.comet-wrasse.ts.net/mcp`. Token auth involves no redirects, so
 the second hostname needs nothing more.
 
 The admin account is local to YouTrack and does not depend on Cloudflare. If
@@ -438,7 +438,7 @@ Operator-only. Each line is one exit criterion (design §2.10); tick it only
 with evidence recorded in the exit-review table in `implementation/progress.md`.
 
 - [ ] **X1 Build:** VM 112 exists, R1.7 holds, `just test` is green, the base URL is correct, the Free Plan is active, the update check is on and AI is off.
-- [ ] **X2 Access:** the operator signs in through Cloudflare OIDC on the LAN and off-LAN; break-glass works with Cloudflare blocked; the phone app logs in over the tailnet at `https://youtrack.taile69cf7.ts.net` (D6: it cannot pass Access, DEC-012); from outside, YouTrack is unreachable without Access or a service token and the Access-guard monitor is green.
+- [ ] **X2 Access:** the operator signs in through Cloudflare OIDC on the LAN and off-LAN; break-glass works with Cloudflare blocked; the phone app logs in over the tailnet at `https://youtrack.comet-wrasse.ts.net` (D6: it cannot pass Access, DEC-012); from outside, YouTrack is unreachable without Access or a service token and the Access-guard monitor is green.
 - [ ] **X3 Agents:** Claude Code creates and updates an issue and a KB article over `/mcp`, and a delete attempt on a throwaway issue is refused (403).
 - [ ] **X4 GitLab:** LUMO IDs render as links, a `LUMO-n` commit and an MR attach through webhook and Service Auth, the headers survive a disable then enable (or the fallback is adopted), and the PAT rotation has been rehearsed.
 - [ ] **X5 Backups (L0 only):** the in-app schedule is set (`0 0 2 * * ?`, keep 7, TAR_GZ) and the first archive exists and passes `tar -tzf`.

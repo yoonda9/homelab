@@ -84,7 +84,7 @@ docker_host_youtrack_url: http://192.168.1.112:8080
 # Service stays advertised across restarts (TS_EXPERIMENTAL_SERVICE_AUTO_ADVERTISEMENT).
 docker_host_tailscale_image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
 # The MagicDNS name svc:youtrack answers on; Traefik routes this Host to YouTrack.
-docker_host_youtrack_tsnet_host: youtrack.taile69cf7.ts.net
+docker_host_youtrack_tsnet_host: youtrack.comet-wrasse.ts.net
 
 # ACME registration email (Let's Encrypt). Overridable per environment.
 docker_host_acme_email: "admin@{{ domain }}"

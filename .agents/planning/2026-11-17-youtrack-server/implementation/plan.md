@@ -156,7 +156,7 @@ This plan comes from [../design/detailed-design.md](../design/detailed-design.md
 - **Don't change** the `websecure` timeouts or the TLS options.
 - Code lands **with** the ⛔ CT 111 gate. Apply with `ansible-playbook site.yml --limit docker_host`. The file provider hot-reloads.
 - **C4a dropped (DEC-004):** no split DNS; the LAN machine carries the hosts entry `192.168.1.111 youtrack.yoonnation.com`.
-- **C4c (DEC-007):** a tagged Tailscale device on CT 111 hosting the Service `svc:youtrack` (`youtrack.taile69cf7.ts.net`, DEC-009), with the Host rule on the youtrack router, lands as the gate row `gate-tsnet-node` (code with the gate; docker_host reaches CT 111 on any unrestricted play). Measures: Host preservation, the Hub URL list (D8), the tailnet ACL (D15). Its demo includes **the operator's phone**: the YouTrack app pointed at `https://youtrack.taile69cf7.ts.net` logs in ("Log in with Browser"), because the app cannot pass Cloudflare Access (§8 D6 measured; DEC-012 un-defers this gate).
+- **C4c (DEC-007):** a tagged Tailscale device on CT 111 hosting the Service `svc:youtrack` (`youtrack.comet-wrasse.ts.net`, DEC-009), with the Host rule on the youtrack router, lands as the gate row `gate-tsnet-node` (code with the gate; docker_host reaches CT 111 on any unrestricted play). Measures: Host preservation, the Hub URL list (D8), the tailnet ACL (D15). Its demo includes **the operator's phone**: the YouTrack app pointed at `https://youtrack.comet-wrasse.ts.net` logs in ("Log in with Browser"), because the app cannot pass Cloudflare Access (§8 D6 measured; DEC-012 un-defers this gate).
 - **⛔ C5:**
   - the wizard through the hostname: base URL, the **`yoonda` admin** (display name David, the Access email; login, password and TOTP recovery codes to the vault; DEC-008), guest off, statistics off, **Free Plan** before any user exists
   - TOTP for the admin
@@ -215,7 +215,7 @@ Mutation proof on removed lines.
 
 **Demo.**
 - **Off-LAN:** `curl -sI https://youtrack.yoonnation.com` → a redirect to Access. The browser goes Google + MFA, then a near-silent OIDC login.
-- **The operator on the LAN (hosts entry):** OIDC works. The C2 OIDC app also carries `https://youtrack.taile69cf7.ts.net` as a second redirect URL (DEC-007), exercised after the ts.net gate row.
+- **The operator on the LAN (hosts entry):** OIDC works. The C2 OIDC app also carries `https://youtrack.comet-wrasse.ts.net` as a second redirect URL (DEC-007), exercised after the ts.net gate row.
 - **Fail-closed drill:** temporarily disable the youtrack Access app's policy → the tunnel answers **403** at cloudflared and the Access-guard monitor goes **red**. Restore it → green.
 - **Liveness:** `docker stop -t 60 youtrack` → the liveness monitor goes red. `just play-youtrack` → it's started again → green.
 - **Break-glass:** with the Cloudflare team domain blocked in a hosts file, the admin + TOTP login works.
@@ -270,7 +270,7 @@ Plus `test_justfile_shape.py` (the recipe, `*ARGS`, the `venv-sync` dependency) 
 
 ## Step 6: ⛔ Agent tokens and Claude Code over MCP (R5.3, R5.4; C7; X3)
 
-**Objective.** An agent on a LAN laptop (hosts entry), or a tailnet laptop at `https://youtrack.taile69cf7.ts.net/mcp` once the ts.net gate row has landed (DEC-007), works in HOMELAB and LUMO through `/mcp` as `agent`, and can't delete.
+**Objective.** An agent on a LAN laptop (hosts entry), or a tailnet laptop at `https://youtrack.comet-wrasse.ts.net/mcp` once the ts.net gate row has landed (DEC-007), works in HOMELAB and LUMO through `/mcp` as `agent`, and can't delete.
 
 **Guidance.**
 - **⛔ C7:** mint a named token for `agent` straight into the laptop's secret store.

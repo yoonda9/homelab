@@ -21,7 +21,7 @@ We are deploying JetBrains **YouTrack Server 2026.2** (free plan, 10 users or fe
 
 **Exposure.** YouTrack is **never directly reachable from the internet**. Every request first passes one of two gates:
 - **Cloudflare Access:** SSO for browsers, or a service token for the GitLab webhook path. It's enforced at the Cloudflare edge **and again at `cloudflared`** ("Protect with Access"), so deleting or mistyping the Access app fails *closed*.
-- **The LAN allow list:** LAN machines (Claude Code, the bootstrap script) reach `192.168.1.111:443` through a hosts entry, and tailnet devices reach YouTrack at `https://youtrack.taile69cf7.ts.net` through a Tailscale node on CT 111 (C4c, DEC-007).
+- **The LAN allow list:** LAN machines (Claude Code, the bootstrap script) reach `192.168.1.111:443` through a hosts entry, and tailnet devices reach YouTrack at `https://youtrack.comet-wrasse.ts.net` through a Tailscale node on CT 111 (C4c, DEC-007).
 
 
 YouTrack's own login is delegated to Cloudflare Access acting as an OIDC identity provider.
@@ -72,7 +72,7 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
   - The tunnel public hostname has **"Protect with Access"** on, with the team name and the AUD tags of the SSO and webhook apps. `cloudflared` then rejects (403) any request without a valid Access JWT, even if an Access app is deleted.
 
   [Q1, Q6, revised]
-- **R2.2** Tailnet devices reach YouTrack at `https://youtrack.taile69cf7.ts.net` (DEC-007, superseding DEC-004's "no tailnet path"): a Tailscale container on CT 111 (C4c) serves that name to Traefik's youtrack route. Split DNS stays dropped (C4a: no `yoonnation.com` override exists and no peer advertises `192.168.1.0/24`), and no subnet route is needed. LAN machines use a hosts entry `192.168.1.111 youtrack.yoonnation.com`; other off-LAN browsers go through Cloudflare Access (R2.1). The base URL stays `https://youtrack.yoonnation.com`; the ts.net name is an additional Hub service URL and a second redirect URL in the C2 OIDC app. **The YouTrack phone app uses this path, on the LAN and off it:** it cannot pass Cloudflare Access (§8 D6, measured; DEC-012). Its Hub URL is the relative `ring.url` `/hub`, so the app stays on the ts.net host it was given.
+- **R2.2** Tailnet devices reach YouTrack at `https://youtrack.comet-wrasse.ts.net` (DEC-007, superseding DEC-004's "no tailnet path"): a Tailscale container on CT 111 (C4c) serves that name to Traefik's youtrack route. Split DNS stays dropped (C4a: no `yoonnation.com` override exists and no peer advertises `192.168.1.0/24`), and no subnet route is needed. LAN machines use a hosts entry `192.168.1.111 youtrack.yoonnation.com`; other off-LAN browsers go through Cloudflare Access (R2.1). The base URL stays `https://youtrack.yoonnation.com`; the ts.net name is an additional Hub service URL and a second redirect URL in the C2 OIDC app. **The YouTrack phone app uses this path, on the LAN and off it:** it cannot pass Cloudflare Access (§8 D6, measured; DEC-012). Its Hub URL is the relative `ring.url` `/hub`, so the app stays on the ts.net host it was given.
 
   [Q6, revised]
 - **R2.3** GitLab.com webhooks reach only the webhook path. That path is a path-scoped **Service Auth** Access app: Include = a Cloudflare service token (custom webhook headers), Require = GitLab.com's source ranges `34.74.90.64/28` and `34.74.226.0/24`.
@@ -131,7 +131,7 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
 
   [Q7, revised]
 - **R5.3** Admins mint one named permanent token per client (e.g. `laptop-<name>-claude-code`). Each token is revocable on its own, and the runbook covers revocation. [Q7]
-- **R5.4** Agents connect from LAN machines (hosts entry) or from tailnet laptops at `https://youtrack.taile69cf7.ts.net/mcp` (DEC-007); R2.4 rules out an `/mcp` Access path. Token auth has no redirects, so the second hostname needs nothing more. Claude Code gets the token from a secret store, through `.mcp.json` `${YT_MCP_TOKEN}` expansion or `headersHelper`, never as a literal on the command line, which would end up in shell history and `~/.claude.json`. [Q8, revised]
+- **R5.4** Agents connect from LAN machines (hosts entry) or from tailnet laptops at `https://youtrack.comet-wrasse.ts.net/mcp` (DEC-007); R2.4 rules out an `/mcp` Access path. Token auth has no redirects, so the second hostname needs nothing more. Claude Code gets the token from a secret store, through `.mcp.json` `${YT_MCP_TOKEN}` expansion or `headersHelper`, never as a literal on the command line, which would end up in shell history and `~/.claude.json`. [Q8, revised]
 
 ### 2.6 Work model
 - **R6.1** Projects **HOMELAB** and **LUMO**: keys all-caps, **Default** template (`Type` includes `Epic`), team `humans`. Real work starts in them from day one. [Q13, Q14]
@@ -183,9 +183,9 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
 2. **X2 Access:**
    - the operator signs in through Cloudflare OIDC on the LAN and off-LAN
    - break-glass works with Cloudflare blocked
-   - the phone app logs in at `https://youtrack.taile69cf7.ts.net` over the tailnet (C4c, gate 1484). It cannot pass Cloudflare Access (D6 measured; DEC-012)
+   - the phone app logs in at `https://youtrack.comet-wrasse.ts.net` over the tailnet (C4c, gate 1484). It cannot pass Cloudflare Access (D6 measured; DEC-012)
    - from outside, YouTrack is unreachable without Access or a service token, and the Access-guard monitor is green
-3. **X3 Agents:** Claude Code on a LAN laptop (hosts entry) or a tailnet laptop (`youtrack.taile69cf7.ts.net`, DEC-007) creates and updates an issue and **creates and updates** a KB article over `/mcp`. A delete attempt **on a throwaway issue** is refused.
+3. **X3 Agents:** Claude Code on a LAN laptop (hosts entry) or a tailnet laptop (`youtrack.comet-wrasse.ts.net`, DEC-007) creates and updates an issue and **creates and updates** a KB article over `/mcp`. A delete attempt **on a throwaway issue** is refused.
 4. **X4 GitLab:**
    - LUMO IDs render as links in GitLab
    - a `LUMO-n` commit **and an MR** attach through webhook → Service Auth
@@ -225,7 +225,7 @@ flowchart TB
   GL -- "webhook + CF-Access-Client-Id/Secret" --> CFE
   CFE --> CFD
   CFD -- "http://traefik:80" --> TR
-  PH -- "tailnet: youtrack.taile69cf7.ts.net (C4c; Access blocks the app, DEC-012)" --> TR
+  PH -- "tailnet: youtrack.comet-wrasse.ts.net (C4c; Access blocks the app, DEC-012)" --> TR
   LT -- "off-LAN: via Cloudflare Access" --> CFE
   LAB["LAN machine: hosts entry .111"] --> TR
   TR -- "http://192.168.1.112:8080" --> YT
@@ -419,7 +419,7 @@ A sixth task, `health.yml` (backup-health metric), is deferred (Appendix G).
 | C2 | Cloudflare Zero Trust | OIDC SaaS app "YouTrack": redirect URI from YouTrack's OIDC module screen, scopes `openid email profile`, Allow = the same emails as C1. Note the client ID/secret, issuer, and whether `email_verified` is sent. |
 | C3 | Cloudflare Zero Trust | Service token `gitlab-youtrack-hooks` (1 year, expiry alert on). Path app `youtrack.yoonnation.com/<measured webhook path>`: **Service Auth**, Include = token, Require = GitLab IP ranges. Add its AUD to C1's Protect-with-Access list. |
 | ~~C4a~~ | — | Dropped (DEC-004): split DNS to `192.168.1.111` stays dropped; LAN uses a hosts entry. |
-| C4c | CT 111 (docker_host) + Tailscale admin + Hub | Tailscale container, a generic tagged device (`tag:ct111`, hostname not `youtrack`; userspace networking, persistent state volume, auth key from the vault) hosting the Tailscale Service `svc:youtrack` and serving `https://youtrack.taile69cf7.ts.net` to Traefik's youtrack route (DEC-009), whose rule gains that Host (DEC-007). Hub lists the URL as a service URL; C2 gains it as a second redirect URL if C2 exists, otherwise the deferred OIDC gate adds it (DEC-011). C4c does not need OIDC. The `youtrack-headers` and `internal-allowlist` middlewares stay on the route. |
+| C4c | CT 111 (docker_host) + Tailscale admin + Hub | Tailscale container, a generic tagged device (`tag:ct111`, hostname not `youtrack`; userspace networking, persistent state volume, auth key from the vault) hosting the Tailscale Service `svc:youtrack` and serving `https://youtrack.comet-wrasse.ts.net` to Traefik's youtrack route (DEC-009), whose rule gains that Host (DEC-007). Hub lists the URL as a service URL; C2 gains it as a second redirect URL if C2 exists, otherwise the deferred OIDC gate adds it (DEC-011). C4c does not need OIDC. The `youtrack-headers` and `internal-allowlist` middlewares stay on the route. |
 | C4b | Tailscale admin | Returns as D15 (DEC-007): the tailnet ACL/grant for the youtrack node, so a tailnet member (including the second person, if they join) reaches only that node. |
 | C5 | YouTrack wizard + admin | Through `https://youtrack.yoonnation.com`: confirm the base URL; **Create Admin Username** `yoonda` (display name David, email = the Access email so the first OIDC login links to it; login, password and TOTP recovery codes to the vault); guest **off**; statistics **off**; **Free Plan**; enrol TOTP. Then check that *Update Info* shows the update check on, and that JetBrains AI is off. |
 | C6 | YouTrack admin | OIDC module (C2 values, attribute mapping incl. email-verified, *User creation* **off**). Hub registration **off**, throttling **on**, email verification **off**, SMTP left **disabled**. No separate human account: `yoonda` from C5 is the operator's (DEC-008). The second person's is created by §4.9 item 6 if they join. Set "2FA Required" on `agents` only. |
@@ -446,7 +446,7 @@ A sixth task, `health.yml` (backup-health metric), is deferred (Appendix G).
    2. (if they join the tailnet, which the phone app needs) an invite plus the C4b grant limited to the youtrack node
    3. their YouTrack account (Access email, random discarded password)
    4. their login added to the bootstrap `humans` list, then an operator-run `just yt-bootstrap`
-   5. the phone app over the tailnet at `https://youtrack.taile69cf7.ts.net` (it cannot pass Access, DEC-012)
+   5. the phone app over the tailnet at `https://youtrack.comet-wrasse.ts.net` (it cannot pass Access, DEC-012)
    6. verify their OIDC login on the LAN and off-LAN
 
    Seats go from 2 to 3.
@@ -608,7 +608,7 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
   - from a LAN host other than .111: `nc 192.168.1.112 8080` is filtered
   - from VM 112: `curl https://192.168.1.111` fails (egress), and the WAN-IP hairpin is measured
 - **Fail-closed drill:** temporarily remove the youtrack Access app → the guard monitor goes red, and the tunnel returns 403 (not YouTrack). Then restore it.
-- **Identity:** OIDC for the operator from all three paths. Break-glass with the Cloudflare team domain blocked. The phone app over the tailnet at `https://youtrack.taile69cf7.ts.net` (gate 1484; it cannot pass Access, DEC-012). The second person's checks are the last step of §4.9 item 6, run only if they join.
+- **Identity:** OIDC for the operator from all three paths. Break-glass with the Cloudflare team domain blocked. The phone app over the tailnet at `https://youtrack.comet-wrasse.ts.net` (gate 1484; it cannot pass Access, DEC-012). The second person's checks are the last step of §4.9 item 6, run only if they join.
 - **Agents:** MCP `create_issue`, `update_issue`, `create_article`, `update_article`. DELETE on a **throwaway** issue → 403. History shows `agent`.
 - **GitLab:** a `LUMO-n` commit and MR attach. The disable→enable header test. The rotation rehearsal.
 - **Backups (L0):** the first archive exists after 02:00. Record `tar -tzf | head`, its file mode, and whether it is written atomically (§8 D3). The deferred phase's live checks are in Appendix G.
@@ -728,6 +728,7 @@ Four fresh-context reviewers. Every finding below was verified against the files
 | User (after review) | "Second person may never join — don't block on it, simply plan for it" | No step, exit criterion or go-live condition depends on them. Policies, group and seats are sized to take them later. Onboarding is the guarded runbook procedure §4.9 item 6 (§1, R2.1, R2.2, R3.1, §2.10, C1, C2, C6, §5.4, §5.6) |
 | User (DEC-008, 2026-11-18) | One account for the operator instead of an obscure-named admin plus a separate human | `yoonda` is the wizard admin, daily OIDC login and break-glass (strong password + TOTP + throttling); accepted cost: the everyday session is full admin. Seats 2 of 10. |
 | User (DEC-012, 2026-11-18) | The phone app cannot authenticate through Cloudflare Access (D6 measured) | The phone app uses the ts.net node (C4c); gate 1484 is un-deferred. R2.2, X2, §3.1, §4.9 item 6, §7 and §8 D6 re-pointed. Rejected: the Cloudflare One Client (one VPN at a time on phones, so no Tailscale beside it), a Bypass on `/api` and `/hub/api` (internet-facing token endpoint) |
+| User (2026-11-18) | The tailnet's DNS name was changed from `taile69cf7.ts.net` to `comet-wrasse.ts.net` | Every ts.net URL re-pointed to `youtrack.comet-wrasse.ts.net` (one variable, `docker_host_youtrack_tsnet_host`); Hub's YouTrack service gains the new base URL. The Service name `svc:youtrack` and its address are unchanged |
 
 ### G. Deferred: backup phase (designed, not scheduled)
 The user deferred backups after review (2026-11-17): "Actually, let's defer backups". YouTrack's built-in daily archive (R7.1) stays in scope. Everything below is kept as designed at revision 2, so a later backup phase can pick it up as a plan of its own. None of it is a go-live condition.
