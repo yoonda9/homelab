@@ -60,10 +60,14 @@ Operator-run, in this order:
    (userspace networking, tagged auth key from the vault) and serves
    `https://youtrack.taile69cf7.ts.net`, handed to Traefik's youtrack route.
    Add that URL to Hub's YouTrack service URLs (the base URL stays
-   `https://youtrack.yoonnation.com`) and as a second redirect URL in the C2
-   OIDC app. From an off-LAN tailnet device,
+   `https://youtrack.yoonnation.com`). If the C2 OIDC app exists, also add the
+   URL there as a second redirect URL; while OIDC is deferred (DEC-011) the
+   OIDC gate adds it instead. From an off-LAN tailnet device,
    `curl -sI https://youtrack.taile69cf7.ts.net/` must show SAMEORIGIN and HSTS.
-   No DNS override and no subnet route are involved.
+   No DNS override and no subnet route are involved. This is also the phone
+   app's path: the app cannot pass Cloudflare Access (D6, DEC-012), so set its
+   server URL to `https://youtrack.taile69cf7.ts.net` and use "Log in with
+   Browser" (yoonda password + TOTP).
 
 ### Identity
 
@@ -343,13 +347,16 @@ procedure; it never runs it.
    OIDC SaaS app), beside the operator's.
 2. If they join the tailnet: invite them, then add the D15 grant of DEC-007,
    limited to the youtrack node, so they reach only that node and nothing
-   else on the tailnet. Skip this step if they use only Cloudflare Access.
+   else on the tailnet. Skip this step if they use only a browser through
+   Cloudflare Access; the YouTrack app on a phone needs it (step 5).
 3. Create their YouTrack account: email = their
    Access email, a random discarded password. OIDC *User creation* stays off.
 4. Add their login to the bootstrap `humans` list, then run
    `just yt-bootstrap` (operator-run, with a minted session token, deleted
    afterwards; see Bootstrap).
-5. Set up the phone app off-LAN through Access.
+5. Set up the phone app over the tailnet: server URL
+   `https://youtrack.taile69cf7.ts.net` (it cannot pass Cloudflare Access,
+   DEC-012).
 6. Verify their OIDC login on the LAN (hosts entry) and off-LAN.
 
 Seats go from 2 to 3 and `humans` from 1 member to 2.
@@ -421,7 +428,7 @@ Operator-only. Each line is one exit criterion (design §2.10); tick it only
 with evidence recorded in the exit-review table in `implementation/progress.md`.
 
 - [ ] **X1 Build:** VM 112 exists, R1.7 holds, `just test` is green, the base URL is correct, the Free Plan is active, the update check is on and AI is off.
-- [ ] **X2 Access:** the operator signs in through Cloudflare OIDC on the LAN and off-LAN; break-glass works with Cloudflare blocked; the phone app logs in off-LAN (D6); from outside, YouTrack is unreachable without Access or a service token and the Access-guard monitor is green.
+- [ ] **X2 Access:** the operator signs in through Cloudflare OIDC on the LAN and off-LAN; break-glass works with Cloudflare blocked; the phone app logs in over the tailnet at `https://youtrack.taile69cf7.ts.net` (D6: it cannot pass Access, DEC-012); from outside, YouTrack is unreachable without Access or a service token and the Access-guard monitor is green.
 - [ ] **X3 Agents:** Claude Code creates and updates an issue and a KB article over `/mcp`, and a delete attempt on a throwaway issue is refused (403).
 - [ ] **X4 GitLab:** LUMO IDs render as links, a `LUMO-n` commit and an MR attach through webhook and Service Auth, the headers survive a disable then enable (or the fallback is adopted), and the PAT rotation has been rehearsed.
 - [ ] **X5 Backups (L0 only):** the in-app schedule is set (`0 0 2 * * ?`, keep 7, TAR_GZ) and the first archive exists and passes `tar -tzf`.

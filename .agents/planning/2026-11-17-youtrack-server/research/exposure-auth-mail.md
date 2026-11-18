@@ -108,7 +108,9 @@ From [Service tokens](https://developers.cloudflare.com/cloudflare-one/access-co
   - The YouTrack MCP page says a private site needs "an MCP client that runs inside the network". ChatGPT needs the endpoint "over the public internet".
   - **Treat cloud connectors as out of scope** unless the install is made public.
 
-### 1.5 YouTrack mobile app behind Access: expected to fail (Unverified)
+### 1.5 YouTrack mobile app behind Access: fails (measured 2026-11-18)
+
+- **Measured (design §8 D6, DEC-012):** through the Cloudflare edge, `/api/config`, `/hub/api/rest/oauth2/auth` and `/hub/api/rest/oauth2/token` all answer 302 to the team domain's Access login. The app's first call is an unauthenticated `GET /api/config`, and its token call is native. It sends neither the `CF_Authorization` cookie nor `CF-Access-*` headers (youtrack-mobile HEAD `eb30933`: `src/components/config/config.ts`, `src/components/auth/auth-base.ts`, `oauth2-helper.ts`). This install's `ring.url` is the relative `/hub`, which the app prefixes with the URL the user typed (`handleRelativeUrl`). So the app works from whatever host it is pointed at, and the phone uses the ts.net node (design C4c). The split-DNS bullet below predates DEC-004/DEC-007.
 
 - **App requirements** ([YouTrack Mobile](https://www.jetbrains.com/help/youtrack/server/youtrack-mobile.html), 17 Sep 2026):
   - "Your YouTrack server is publicly accessible"

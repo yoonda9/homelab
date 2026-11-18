@@ -156,7 +156,7 @@ This plan comes from [../design/detailed-design.md](../design/detailed-design.md
 - **Don't change** the `websecure` timeouts or the TLS options.
 - Code lands **with** the ⛔ CT 111 gate. Apply with `ansible-playbook site.yml --limit docker_host`. The file provider hot-reloads.
 - **C4a dropped (DEC-004):** no split DNS; the LAN machine carries the hosts entry `192.168.1.111 youtrack.yoonnation.com`.
-- **C4c (DEC-007):** the Tailscale container on CT 111 serving `youtrack.taile69cf7.ts.net`, with the Host rule on the youtrack router, lands as the gate row `gate-tsnet-node` (code with the gate; docker_host reaches CT 111 on any unrestricted play). Measures: Host preservation, the Hub URL list (D8), the tailnet ACL (D15).
+- **C4c (DEC-007):** the Tailscale container on CT 111 serving `youtrack.taile69cf7.ts.net`, with the Host rule on the youtrack router, lands as the gate row `gate-tsnet-node` (code with the gate; docker_host reaches CT 111 on any unrestricted play). Measures: Host preservation, the Hub URL list (D8), the tailnet ACL (D15). Its demo includes **the operator's phone**: the YouTrack app pointed at `https://youtrack.taile69cf7.ts.net` logs in ("Log in with Browser"), because the app cannot pass Cloudflare Access (§8 D6 measured; DEC-012 un-defers this gate).
 - **⛔ C5:**
   - the wizard through the hostname: base URL, the **`yoonda` admin** (display name David, the Access email; login, password and TOTP recovery codes to the vault; DEC-008), guest off, statistics off, **Free Plan** before any user exists
   - TOTP for the admin
@@ -219,7 +219,7 @@ Mutation proof on removed lines.
 - **Fail-closed drill:** temporarily disable the youtrack Access app's policy → the tunnel answers **403** at cloudflared and the Access-guard monitor goes **red**. Restore it → green.
 - **Liveness:** `docker stop -t 60 youtrack` → the liveness monitor goes red. `just play-youtrack` → it's started again → green.
 - **Break-glass:** with the Cloudflare team domain blocked in a hosts file, the admin + TOTP login works.
-- **The operator's phone:** the YouTrack app, off-LAN through Access, logs in (§8 D6).
+- **The operator's phone:** measured 2026-11-18, the YouTrack app cannot pass Access (§8 D6: 302 to the team domain on `/api/config` and Hub's OAuth endpoints). Its login check moves to `gate-tsnet-node` (Step 3 C4c, DEC-012).
 - **Measure:** OIDC→account linking by email, `email_verified` (§8 D2); throttling scope (§8 D12).
 
 ---
