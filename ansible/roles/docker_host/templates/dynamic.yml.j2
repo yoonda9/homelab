@@ -31,6 +31,11 @@ http:
       headers:
         stsSeconds: 31536000
         stsIncludeSubdomains: true
+        # Forced: the :80 twin sees plain HTTP behind TLS that cloudflared or
+        # tailscale serve terminated, and Traefik omits STS on non-TLS requests
+        # unless forced. Browsers ignore STS received over plain HTTP, so a direct
+        # http:// LAN hit is unaffected.
+        forceSTSHeader: true
         contentTypeNosniff: true
         customFrameOptionsValue: SAMEORIGIN
         referrerPolicy: strict-origin-when-cross-origin

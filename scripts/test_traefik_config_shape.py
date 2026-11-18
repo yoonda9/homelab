@@ -9880,7 +9880,10 @@ def test_youtrack_route_shape() -> bool:
 
     security-headers carries `frameDeny`, which breaks YouTrack, so the route uses
     `youtrack-headers` (SAMEORIGIN, no frameDeny, HSTS, X-Forwarded-Proto https,
-    X-Forwarded-Port "443").
+    X-Forwarded-Port "443"). HSTS is FORCED (`forceSTSHeader: true`): the :80 twin
+    only ever sees plain HTTP behind TLS that cloudflared or tailscale serve
+    terminated, and Traefik omits the STS header on non-TLS requests unless forced
+    (measured at gate 1484: the ts.net path answered without HSTS).
     Both the websecure router and its :80 tunnel twin carry internal-allowlist +
     youtrack-headers and NEVER security-headers; the router has a certResolver;
     its Host() equals {host of `youtrack_base_url`, `docker_host_youtrack_tsnet_host`}
@@ -9899,6 +9902,8 @@ def test_youtrack_route_shape() -> bool:
         and re.search(r'(?m)^\s*X-Forwarded-Port:\s*"443"\s*$', mw) is not None
     )
     failures = [] if mw_ok else ["youtrack-headers"]
+    if re.search(r'(?m)^\s*forceSTSHeader:\s*true\s*$', mw) is None:
+        failures.append("youtrack-headers:forceSTSHeader")
     for name in ("youtrack", "youtrack-web"):
         block = _router_block(dynamic, name)
         members = set(re.findall(r'(?m)^\s*-\s*(\S+)\s*$', block))
