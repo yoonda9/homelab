@@ -298,3 +298,21 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed: design-rev-tsnet-path, commit 70b225c)
 - DONE: 68ab closed. Guard re-flipped not deleted (C4a split-DNS absent kept, C4c ts.net present added); runbook shape 12/12 re-run by critic; design/plan/runbook consistent. Minor scope creep: commit also carries "Measured 2026-11-18" annotations on design open questions 4/7/8 (docs-only, factual). Unrelated plex-latency failure is pre-existing.
 - Ready set is only operator gates: 48d2 (Step 4), bcf4 (Step 5 bootstrap run), 1484 (tsnet node, DEC-007 row 2). Not parking: plan Steps 6, 7, 9 still hold unstarted deploy-independent code rows (runbook Agent access + token-literal pins, GitLab/Token rotation sections, Step 9 runbook completion and Add-the-second-person guard). Advancing so the queue master cuts that wave.
+
+## Queue master note (queue.advance after 68ab closed; Steps 6, 7, 9 waves cut)
+- Ready set was only operator gates (48d2 Step 4, bcf4 Step 5, 1484 tsnet node). Step 5 code wave is closed; Steps 4 and 5 stay current until their gates close.
+- Cut the deploy-independent rows of Steps 6, 7 and 9 from plan.md (all P3, ready):
+  - runbook-agent-access task-1794967630-95de (Step 6)
+  - perm-token-repo-guard task-1794967630-b7e7 (Step 6)
+  - runbook-gitlab-rotation task-1794967630-c5f1 (Step 7)
+  - runbook-upgrade-restore-firewall-rollback task-1794967630-3c93 (Step 9)
+  - runbook-add-second-person task-1794967630-60de (Step 9)
+  - runbook-go-live-checklist-and-gate-flip task-1794967635-008b (Step 9, blocked by 3c93 and 60de)
+- Operator gates filed as blocked rows (the loop never runs them):
+  - gate-mint-agent-token-mcp-demo task-1794967635-10bb (Step 6; blocked by 95de, b7e7, bcf4)
+  - gate-vcs-integration-service-auth task-1794967635-8f94 (Step 7; blocked by c5f1, 48d2, bcf4)
+  - gate-measure-d5-d13-d14 task-1794967635-aa0d (Step 9; blocked by 48d2, bcf4, 1484)
+  - gate-exit-review-table task-1794967637-49ab (Step 9; blocked by aa0d, 10bb, 8f94, 008b)
+- Not cut: the Step 8 gate (gate-runner-adopts-vm-harden). It is a single gate row with its code landing with the gate, so it is not deploy-independent. It still needs filing before the exit-review gate can be meaningful.
+- All blocker IDs were checked against `ralph tools task list --all`; each resolves.
+- Published tasks.ready for task-1794967630-95de first (Step 6 is the first wave listed in plan.md). Current Step remains Step 4 / Step 5 until their gates close.
