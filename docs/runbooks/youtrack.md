@@ -415,4 +415,26 @@ Other troubleshooting entries are not yet written (Step 9).
 
 ## Go-live checklist
 
-Not yet written (Step 9).
+Operator-only. Each line is one exit criterion (design §2.10); tick it only
+with evidence recorded in the exit-review table in `implementation/progress.md`.
+
+- [ ] **X1 Build:** VM 112 exists, R1.7 holds, `just test` is green, the base URL is correct, the Free Plan is active, the update check is on and AI is off.
+- [ ] **X2 Access:** the operator signs in through Cloudflare OIDC on the LAN and off-LAN; break-glass works with Cloudflare blocked; the phone app logs in off-LAN (D6); from outside, YouTrack is unreachable without Access or a service token and the Access-guard monitor is green.
+- [ ] **X3 Agents:** Claude Code creates and updates an issue and a KB article over `/mcp`, and a delete attempt on a throwaway issue is refused (403).
+- [ ] **X4 GitLab:** LUMO IDs render as links, a `LUMO-n` commit and an MR attach through webhook and Service Auth, the headers survive a disable then enable (or the fallback is adopted), and the PAT rotation has been rehearsed.
+- [ ] **X5 Backups (L0 only):** the in-app schedule is set (`0 0 2 * * ?`, keep 7, TAR_GZ) and the first archive exists and passes `tar -tzf`.
+- [ ] **X6 Runbook:** this runbook is complete and its shape guard is green.
+- [ ] **X7 Unverified:** every design §8 D item is measured and written back.
+
+Accepted risk: the backup phase is deferred (design Appendix G: the vzdump to
+`/tank`, backup-health alerting, the restore drill) and does not block
+go-live. Running live on L0 alone (YouTrack's built-in daily archive on the VM
+disk) is an accepted risk; until that phase lands, use the by-hand off-VM copy
+in [Restore](#restore) before risky changes.
+
+"Add the second person" is not a go-live condition: run it if and when they
+join, before or after go-live.
+
+The go-live decision is the operator's. Record it, with its date, in the
+exit-review table. From that date `just play-youtrack` is gated after go-live:
+it is operator-run only and no loop runs it.

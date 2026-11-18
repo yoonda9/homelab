@@ -290,6 +290,26 @@ def test_add_second_person_body() -> bool:
     return _report(not bad, f"Add the second person carries its six steps and the not-a-go-live statement (missing: {bad})")
 
 
+def test_go_live_checklist_body() -> bool:
+    """Step 9: X1-X7 each named once in order, deferred-backup accepted risk, play-youtrack gated after go-live."""
+    s = _section(_body(), "Go-live checklist")
+    low = s.lower()
+    xs = re.findall(r"^- \[ \] \*\*(X\d)\b", s, re.M)
+    arch = _section(_body(), "Architecture and gates")
+    checks = {
+        "no stale not-yet-written": "not yet written" not in low,
+        "one checkbox line per X1-X7, in order": xs == [f"X{i}" for i in range(1, 8)],
+        "backup phase deferred": re.search(r"backup phase.{0,40}deferred", low, re.S) is not None,
+        "L0 alone is an accepted risk": "l0 alone" in low and "accepted risk" in low,
+        "second person is not a condition": "not a go-live condition" in low,
+        "play-youtrack gated after go-live": re.search(r"`just play-youtrack`.{0,80}gated after go-live", s, re.S) is not None,
+        "go-live decision is the operator's, dated": "operator" in low and re.search(r"date", low) is not None,
+        "architecture still says gated after go-live": re.search(r"gated after go-live", arch) is not None,
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"go-live checklist names X1-X7, the deferred-backup risk and the gate flip (missing: {bad})")
+
+
 def _ordered(s: str, needles) -> bool:
     pos = [s.lower().find(n.lower()) for n in needles]
     return all(p >= 0 for p in pos) and pos == sorted(pos)
@@ -334,6 +354,7 @@ def main() -> int:
         test_agent_access_body(),
         test_gitlab_and_rotation_body(),
         test_add_second_person_body(),
+        test_go_live_checklist_body(),
         test_references_resolve(),
     ]
     total, passed = len(results), sum(results)
