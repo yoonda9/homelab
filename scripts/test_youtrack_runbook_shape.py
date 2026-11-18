@@ -142,7 +142,9 @@ def test_break_glass_body() -> bool:
     s = _section(_body(), "Break-glass")
     checks = {
         "hosts entry line": re.search(r"^\s*192\.168\.1\.111 youtrack\.yoonnation\.com\s*$", s, re.M) is not None,
-        "admin + TOTP": re.search(r"admin", s) is not None and "TOTP" in s,
+        "admin + TOTP": re.search(r"vault \(the non-default admin login made in C5\)", s) is not None and "TOTP" in s,
+        "tailnet alternative": "tailnet" in s,
+        "Hub login throttled": re.search(r"Hub login\s+form is throttled", s) is not None,
         "R3.2 reference": "R3.2" in s,
     }
     bad = [k for k, v in checks.items() if not v]
@@ -155,6 +157,7 @@ def test_access_guard_troubleshooting() -> bool:
         "entry exists": bool(s.strip()),
         "names cloudflareaccess.com 30x": "cloudflareaccess.com" in s and "30x" in s,
         "says red means exposure": re.search(r"exposure", s) is not None,
+        "200 named as fail-open": re.search(r"got a 200.{0,80}fail-open", s, re.S) is not None,
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"troubleshooting explains the Access-guard red (missing: {bad})")

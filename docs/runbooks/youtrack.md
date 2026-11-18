@@ -97,7 +97,8 @@ Not yet written (Step 9).
 ## Break-glass
 
 Use this when Cloudflare is out of the path (Access outage, a broken OIDC app)
-or the OIDC login fails.
+or the OIDC login fails. With Cloudflare down, reach YouTrack over the tailnet
+(split DNS, C4a) or with the hosts entry below.
 
 1. On the operator machine add this hosts entry, so the name resolves to
    Traefik on the LAN and skips the tunnel:
@@ -107,8 +108,9 @@ or the OIDC login fails.
    ```
 
 2. Open `https://youtrack.yoonnation.com` and sign in with the admin username
-   and password from the vault (the admin account made in C5), then the TOTP
-   code. Use a recovery code if the authenticator is lost.
+   and password from the vault (the non-default admin login made in C5), then the
+   TOTP code. Use a recovery code if the authenticator is lost. The Hub login
+   form is throttled, so do not retry fast; wait out the lockout.
 3. Fix the OIDC module or the Access app, then remove the hosts entry.
 
 The admin account is local to YouTrack and does not depend on Cloudflare. If
@@ -127,7 +129,9 @@ Stop YouTrack first, because stage 0 removes all filtering. Then set
 The Access-guard monitor expects `https://youtrack.yoonnation.com/` to answer
 with a 30x to `cloudflareaccess.com`. Red means that redirect is gone, so
 YouTrack may be reachable without Cloudflare Access: treat it as an exposure,
-not as an outage. Check the Access app and its policy, then that **Protect
+not as an outage. In particular, if the monitor got a 200 (not the 30x), that is
+fail-open: the Access app was deleted or mistyped, and the tunnel path admits
+anyone the internal allowlist admits. Check the Access app and its policy, then that **Protect
 with Access** is still on for the tunnel hostname. A 403 from cloudflared is the
 fail-closed state (safe, but the app is broken). Restore the app or policy and
 the monitor returns to green.
