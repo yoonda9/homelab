@@ -34,7 +34,7 @@ This plan comes from [../design/detailed-design.md](../design/detailed-design.md
 
 - [ ] **Step 1:** VM 112 infrastructure: new `vm_harden` role (VM 112 only), tofu entry with a `moved` precondition rename, named firewall resources, runner guards narrowed, inventory, `play-youtrack *ARGS`, runbook skeleton; ⛔ `tofu apply`
 - [ ] **Step 2:** `youtrack` role core: defaults, task order, upgrade guard with a `.deployed-image` stamp, configure stamp in `conf/`, `State.Running`. The container answers in wizard state
-- [ ] **Step 3:** ⛔ Traefik route on CT 111; ⛔ split DNS (C4a); ⛔ wizard and settings (C5). **End-to-end: the operator uses YouTrack over the tailnet** (X1)
+- [ ] **Step 3:** ⛔ Traefik route on CT 111; ⛔ wizard and settings (C5). **End-to-end: the operator uses YouTrack through its hostname on the LAN** (X1; C4a dropped, DEC-004)
 - [ ] **Step 4:** ⛔ Off-LAN access and identity: Access app + Protect with Access (C1), OIDC SaaS app (C2), OIDC module and break-glass (C6), Access-guard and liveness monitors (C10)
 - [ ] **Step 5:** REST bootstrap (`just yt-bootstrap`): built-in daily backup schedule, groups and membership, roles, `agent`, HOMELAB + LUMO, Epics boards; ⛔ operator-run with a session token. First archive recorded (X5)
 - [ ] **Step 6:** ⛔ Agent tokens (C7) and Claude Code over MCP (X3)
@@ -144,9 +144,9 @@ This plan comes from [../design/detailed-design.md](../design/detailed-design.md
 
 ---
 
-## Step 3: ⛔ Traefik route, split DNS, first-run wizard (R1.4–R1.6, R2.2, R2.5, R2.7, R3.3; design §4.5, C4a, C5)
+## Step 3: ⛔ Traefik route, first-run wizard (R1.4–R1.6, R2.2, R2.5, R2.7, R3.3; design §4.5, C5)
 
-**Objective.** `https://youtrack.yoonnation.com` serves YouTrack through Traefik on CT 111, with SAMEORIGIN headers. The operator finishes the wizard through that hostname on the tailnet. **This is the end-to-end milestone.**
+**Objective.** `https://youtrack.yoonnation.com` serves YouTrack through Traefik on CT 111, with SAMEORIGIN headers. The operator finishes the wizard through that hostname from a LAN machine with a hosts entry. **This is the end-to-end milestone.**
 
 **Guidance.**
 - **`docker_host`:**
@@ -155,7 +155,7 @@ This plan comes from [../design/detailed-design.md](../design/detailed-design.md
 - **`group_vars/all/vars.yml`:** `internal_services` += `youtrack`.
 - **Don't change** the `websecure` timeouts or the TLS options.
 - Code lands **with** the ⛔ CT 111 gate. Apply with `ansible-playbook site.yml --limit docker_host`. The file provider hot-reloads.
-- **⛔ C4a:** the split-DNS override.
+- **C4a dropped (DEC-004):** no tailnet path; the LAN machine carries the hosts entry `192.168.1.111 youtrack.yoonnation.com`.
 - **⛔ C5:**
   - the wizard through the hostname: base URL, **non-default admin username** (login, password and TOTP recovery codes to the vault), guest off, statistics off, **Free Plan** before any user exists
   - TOTP for the admin
@@ -176,7 +176,7 @@ Mutation proof: `frameDeny: true` in `youtrack-headers`; `security-headers@file`
 **Integration.** Ties Step 2's backend to the existing edge. The wildcard cert already covers the hostname.
 
 **Demo.**
-- From a tailnet laptop, `curl -sI https://youtrack.yoonnation.com/` shows `X-Frame-Options: SAMEORIGIN` and `Strict-Transport-Security`.
+- From a LAN machine (hosts entry), `curl -sI https://youtrack.yoonnation.com/` shows `X-Frame-Options: SAMEORIGIN` and `Strict-Transport-Security`.
 - The browser loads YouTrack. *License Details* shows **Free**. Update Info is present. AI is off.
 - `curl -H 'X-Forwarded-Host: evil.example' …`: generated links still use the real host.
 - **Measure and record** (§8 D4, D7, D8): `/api/config` without auth after setup, whether the Free key has a date, the Hub base-URL list, and whether "Create Admin Username" renamed or added an account.
@@ -367,7 +367,7 @@ Mutation proof on removed lines.
   - **D14:** the WAN-IP hairpin from VM 112 (close it the way VM 120's Step 11 does) and `curl -6` from off-LAN.
 
   Write every result into the matching `research/*.md` and update the design's Appendix D. D15 (the tailnet ACL) is measured only as part of the second person's onboarding.
-- **Second person:** write the runbook's "Add the second person" procedure (design §4.9 item 6) and pin it with the guard. **Don't run it as part of this step.** It runs (⛔ C4b, the Access/OIDC policy emails, their account, an operator-run bootstrap) if and when they join, before or after go-live. Nothing in the exit review waits on it.
+- **Second person:** write the runbook's "Add the second person" procedure (design §4.9 item 6) and pin it with the guard. **Don't run it as part of this step.** It runs (the Access/OIDC policy emails, their account, an operator-run bootstrap) if and when they join, before or after go-live. Nothing in the exit review waits on it.
 - **Gate list:** edit this plan's "Operator gates" section and the runbook to say that `play-youtrack` is ⛔ after go-live.
 
 **Tests (first).** `test_youtrack_runbook_shape.py` requires:
@@ -377,7 +377,7 @@ Mutation proof on removed lines.
 - "stop YouTrack" before stage 0 in "Firewall rollback"
 - the post-go-live gate statement
 - the monthly *Database Backup* check and the deferred-backup accepted-risk line
-- the "Add the second person" procedure with all six steps (Access + OIDC emails, tailnet invite + grant to `.111:443`, account, bootstrap `humans` list, phone app, OIDC checks), and its statement that it is not a go-live condition
+- the "Add the second person" procedure with all steps (step 2, the tailnet grant, is dropped per DEC-004) (Access + OIDC emails, account, bootstrap `humans` list, phone app, OIDC checks), and its statement that it is not a go-live condition
 
 Mutation proof on a removed section.
 

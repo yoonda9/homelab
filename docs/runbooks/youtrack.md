@@ -40,9 +40,14 @@ Operator-run, in this order:
 
 5. Apply the CT 111 route: `ansible-playbook site.yml --limit docker_host`
    (run from `ansible/`). Traefik hot-reloads the file provider.
-6. C4a: in the Tailscale admin console add the split-DNS override
-   `youtrack.yoonnation.com` -> `192.168.1.111`.
-7. C5: open `https://youtrack.yoonnation.com` and run the wizard. Confirm the
+6. From a LAN machine add the hosts entry (DEC-004: there is no tailnet path
+   and no DNS override; off-LAN access is Cloudflare Access, Step 4):
+
+   ```
+   192.168.1.111 youtrack.yoonnation.com
+   ```
+
+7. C5: from that LAN machine open `https://youtrack.yoonnation.com` and run the wizard. Confirm the
    base URL; create a non-default admin username (login, password and TOTP
    recovery codes go to the vault); guest off; statistics off; Free Plan
    before any user exists; enrol TOTP. Then check that *Update Info* shows the
@@ -97,8 +102,8 @@ Not yet written (Step 9).
 ## Break-glass
 
 Use this when Cloudflare is out of the path (Access outage, a broken OIDC app)
-or the OIDC login fails. With Cloudflare down, reach YouTrack over the tailnet
-(split DNS, C4a) or with the hosts entry below.
+or the OIDC login fails. With Cloudflare down, reach YouTrack from the LAN with
+the hosts entry below.
 
 1. On the operator machine add this hosts entry, so the name resolves to
    Traefik on the LAN and skips the tunnel:

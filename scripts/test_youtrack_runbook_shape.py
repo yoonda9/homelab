@@ -114,13 +114,14 @@ def _sub(body: str, title: str) -> str:
 
 def test_first_install_identity_route() -> bool:
     s = _section(_body(), "First install")
-    pos = [s.find(x) for x in ("--limit docker_host", "C4a", "C5", "### Identity")]
+    pos = [s.find(x) for x in ("--limit docker_host", "192.168.1.111 youtrack.yoonnation.com", "C5", "### Identity")]
     checks = {
-        "route, C4a, C5, Identity all named": all(p >= 0 for p in pos),
+        "route, hosts entry, C5, Identity all named": all(p >= 0 for p in pos),
         "in that order": pos == sorted(pos) and all(p >= 0 for p in pos),
+        "C4a absent (DEC-004: no tailnet path)": "C4a" not in _body() and "split dns" not in _body().lower() and "split-dns" not in _body().lower(),
     }
     bad = [k for k, v in checks.items() if not v]
-    return _report(not bad, f"first install carries route, C4a, C5 then Identity in order (missing: {bad})")
+    return _report(not bad, f"first install carries route, hosts entry, C5 then Identity in order, no C4a (missing: {bad})")
 
 
 def test_identity_ordering() -> bool:
@@ -143,7 +144,7 @@ def test_break_glass_body() -> bool:
     checks = {
         "hosts entry line": re.search(r"^\s*192\.168\.1\.111 youtrack\.yoonnation\.com\s*$", s, re.M) is not None,
         "admin + TOTP": re.search(r"vault \(the non-default admin login made in C5\)", s) is not None and "TOTP" in s,
-        "tailnet alternative": "tailnet" in s,
+        "no tailnet path (DEC-004)": "tailnet" not in s.lower() and "C4a" not in s,
         "Hub login throttled": re.search(r"Hub login\s+form is throttled", s) is not None,
         "R3.2 reference": "R3.2" in s,
     }

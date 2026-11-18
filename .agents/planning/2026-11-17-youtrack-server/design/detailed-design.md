@@ -72,9 +72,8 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
   - The tunnel public hostname has **"Protect with Access"** on, with the team name and the AUD tags of the SSO and webhook apps. `cloudflared` then rejects (403) any request without a valid Access JWT, even if an Access app is deleted.
 
   [Q1, Q6, revised]
-- **R2.2** Tailnet devices (the operator's phone and laptops, and the second person's if they join) reach Traefik directly through a Tailscale split-DNS override `youtrack.yoonnation.com → 192.168.1.111`.
-  - The tailnet is on the non-commercial free plan.
-  - **If the second person joins,** their tailnet access is limited by an ACL/grant to `192.168.1.111:443`. The existing tailnet policy is measured at that point (C4b).
+- **R2.2** Tailnet devices get **no direct path** to YouTrack (DEC-004, 2026-11-18: no `yoonnation.com` split-DNS override exists on the tailnet and no peer advertises `192.168.1.0/24`). LAN machines use a hosts entry `192.168.1.111 youtrack.yoonnation.com`; off-LAN, including tailnet devices, goes through Cloudflare Access (R2.1).
+  - A split-DNS resolver plus a subnet route can be added later without touching the route or the wizard.
 
   [Q6, revised]
 - **R2.3** GitLab.com webhooks reach only the webhook path. That path is a path-scoped **Service Auth** Access app: Include = a Cloudflare service token (custom webhook headers), Require = GitLab.com's source ranges `34.74.90.64/28` and `34.74.226.0/24`.
@@ -105,7 +104,7 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
 - **R3.3** **Break-glass** is a local admin with a **non-default login name** (wizard "Create Admin Username"), a strong password and TOTP. Its login, password and recovery codes are in the vault.
   - Hub self-registration off, guest off, login throttling enabled (`-J-Djetbrains.hub.auth.login.throttling.enabled=true` plus the UI toggle).
   - The `agents` group requires 2FA (permanent tokens still work).
-  - The runbook covers reaching YouTrack with Cloudflare down (tailnet, or a hosts entry pointing at `.111`).
+  - The runbook covers reaching YouTrack with Cloudflare down (the LAN hosts entry pointing at `.111`).
 
   [Q5, Q10, revised]
 
@@ -183,10 +182,10 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
 
 1. **X1 Build:** VM 112 exists, R1.7 holds, `just test` is green, the base URL is correct, the Free Plan is active, and the update check is on and AI off.
 2. **X2 Access:**
-   - the operator signs in through Cloudflare OIDC on the LAN, the tailnet and off-LAN
+   - the operator signs in through Cloudflare OIDC on the LAN and off-LAN
    - break-glass works with Cloudflare blocked
    - the phone app works over Tailscale for the operator
-   - from outside, YouTrack is unreachable without Access, a service token or the tailnet, and the Access-guard monitor is green
+   - from outside, YouTrack is unreachable without Access or a service token, and the Access-guard monitor is green
 3. **X3 Agents:** Claude Code on a tailnet laptop creates and updates an issue and **creates and updates** a KB article over `/mcp`. A delete attempt **on a throwaway issue** is refused.
 4. **X4 GitLab:**
    - LUMO IDs render as links in GitLab
@@ -227,8 +226,9 @@ flowchart TB
   GL -- "webhook + CF-Access-Client-Id/Secret" --> CFE
   CFE --> CFD
   CFD -- "http://traefik:80" --> TR
-  PH -- "split DNS → .111:443" --> TR
-  LT -- "split DNS → .111:443" --> TR
+  PH -- "off-LAN: via Cloudflare Access" --> CFE
+  LT -- "off-LAN: via Cloudflare Access" --> CFE
+  LAB["LAN machine: hosts entry .111"] --> TR
   TR -- "http://192.168.1.112:8080" --> YT
   YT --- FS
   UK -- "poll :8080" --> YT
@@ -245,7 +245,7 @@ sequenceDiagram
   participant Y as YouTrack Hub (VM 112)
   participant C as Cloudflare Access (team domain)
   participant G as Google (MFA)
-  U->>T: GET https://youtrack.yoonnation.com (tunnel+Access off-LAN, or tailnet/LAN direct)
+  U->>T: GET https://youtrack.yoonnation.com (tunnel+Access off-LAN, or LAN direct via the hosts entry)
   T->>Y: proxied, X-Forwarded-Proto https
   Y-->>U: 302 to OIDC authorize (Cloudflare OIDC SaaS app)
   U->>C: authorize request
@@ -419,8 +419,8 @@ A sixth task, `health.yml` (backup-health metric), is deferred (Appendix G).
 | C1 | Cloudflare Zero Trust | Self-hosted Access app `youtrack.yoonnation.com`: Google + OTP, MFA, Allow = the operator's email (the second person's is added by §4.9 item 6 if they join). **Then** tunnel public hostname `youtrack` → `http://traefik:80` with **Protect with Access** (team name, this app's AUD). |
 | C2 | Cloudflare Zero Trust | OIDC SaaS app "YouTrack": redirect URI from YouTrack's OIDC module screen, scopes `openid email profile`, Allow = the same emails as C1. Note the client ID/secret, issuer, and whether `email_verified` is sent. |
 | C3 | Cloudflare Zero Trust | Service token `gitlab-youtrack-hooks` (1 year, expiry alert on). Path app `youtrack.yoonnation.com/<measured webhook path>`: **Service Auth**, Include = token, Require = GitLab IP ranges. Add its AUD to C1's Protect-with-Access list. |
-| C4a | Tailscale admin | Split-DNS override `youtrack.yoonnation.com → 192.168.1.111`. |
-| C4b | Tailscale admin | **Only if the second person joins** (§4.9 item 6): invite them, record the current ACL/grants, and limit them to `192.168.1.111:443`. |
+| ~~C4a~~ | — | Dropped (DEC-004): no tailnet path; LAN uses a hosts entry. |
+| ~~C4b~~ | — | Dropped with C4a (DEC-004): there is no tailnet path to grant, so there is nothing to limit. |
 | C5 | YouTrack wizard + admin | Through `https://youtrack.yoonnation.com`: confirm the base URL; **Create Admin Username** (non-default; login, password and TOTP recovery codes to the vault); guest **off**; statistics **off**; **Free Plan**; enrol TOTP. Then check that *Update Info* shows the update check on, and that JetBrains AI is off. |
 | C6 | YouTrack admin | OIDC module (C2 values, attribute mapping incl. email-verified, *User creation* **off**). Hub registration **off**, throttling **on**, email verification **off**, SMTP left **disabled**. Create the operator's human account (email = the Access email, random discarded password). The second person's is created by §4.9 item 6 if they join. Set "2FA Required" on `agents` only. |
 | C7 | YouTrack admin | Mint per-client `agent` tokens and put them straight into each client's secret store. The runbook's register holds names only. |
@@ -443,14 +443,14 @@ A sixth task, `health.yml` (backup-health metric), is deferred (Appendix G).
 5. Token rotation: the GitLab PAT (every integration; also after any possible archive exposure), the Cloudflare service token (+ webhook headers), agent tokens (revoke/mint), the bootstrap session token (mint, use, delete).
 6. Add a project. **Add the second person** (run only if they join, at any time, before or after go-live):
    1. their email in the C1 and C2 Allow policies
-   2. a Tailscale invite + grant limited to `192.168.1.111:443` (C4b, after recording the current ACL, §8 D15)
+   2. (dropped, DEC-004: no tailnet path, so no invite or grant)
    3. their YouTrack account (C6 pattern: Access email, random discarded password)
    4. their login added to the bootstrap `humans` list, then an operator-run `just yt-bootstrap`
    5. the phone app over Tailscale
-   6. verify their OIDC login on the LAN, the tailnet and off-LAN
+   6. verify their OIDC login on the LAN and off-LAN
 
    Seats go from 3 to 4.
-7. Break-glass: Cloudflare down → tailnet, or a hosts entry `youtrack.yoonnation.com → 192.168.1.111`, then the admin + TOTP form.
+7. Break-glass: Cloudflare down → the hosts entry `youtrack.yoonnation.com → 192.168.1.111` on a LAN machine, then the admin + TOTP form.
 8. Firewall rollback: **stop YouTrack first**, then stage 0.
 9. Troubleshooting:
    - webhook auto-disabled (40 failures) → *Import commits* + re-enable
@@ -546,7 +546,7 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
 | Failure | Detection | Handling |
 |---|---|---|
 | Access app deleted or mistyped (fail-open risk) | Access-guard monitor red (200 instead of a 30x) | `cloudflared` Protect-with-Access returns 403 meanwhile. Recreate the app. |
-| Cloudflare/OIDC outage or misconfig | Login loop or error at Cloudflare | Break-glass over the tailnet, or the hosts entry (runbook §7). |
+| Cloudflare/OIDC outage or misconfig | Login loop or error at Cloudflare | Break-glass with the LAN hosts entry (runbook §7). |
 | Free plan lacks OIDC SaaS apps | C2 isn't offered | Fallback R3.2 (Google module). |
 | Webhook blocked (Access 302/403, expired service token, path mismatch) | GitLab *Recent events* non-2xx; hook auto-disabled after 4, permanently after 40 | Cloudflare token-expiry alert. Fix, then GitLab "Test" to re-enable, then *Import commits*. If headers don't survive: fallback `webHooksBaseUrl`. |
 | GitLab PAT expired | Expiry emails at 60/30/7 d | Rotation runbook (R4.3). |
@@ -704,7 +704,7 @@ Four fresh-context reviewers. Every finding below was verified against the files
 | Security | Secrets reach: the DB holds the PAT and OIDC secret; the ACL; laptop copies; the token exported by mise; the agent password printed; the token in shell history | §5.5 corrected; no ACL; streamed copies; session token entered per run; discarded agent password; secret-store MCP config (R8.3, R5.1, R5.4) |
 | Security | Hub password form bypasses Cloudflare MFA; break-glass lockout | Humans get discarded passwords; non-default admin login; `agents` 2FA Required; throttling scope in §8 D |
 | Security | Firewall rollback exposes YouTrack; link-local missing | The rollback runbook stops YouTrack first; `169.254/16` DROP (R2.6) |
-| Security | Tailnet subnet route may give the second person the whole /24 | Tailnet grant limited to `.111:443` (R2.2, C4b) |
+| Security | Tailnet subnet route may give the second person the whole /24 | Moot: no tailnet path exists (R2.2, DEC-004) |
 | Security | needrestart can restart dockerd | `vm_harden_needrestart_exclude` (§4.3) |
 | Security | vzdump has no alert and weak retention | Hookscript push monitor; keep-monthly 2; dedicated 0700 storage (R7.2) |
 | Repo fit | Runner firewall guards red on any new firewall file | Guards narrowed to their subject, polarity kept (§4.1) |
