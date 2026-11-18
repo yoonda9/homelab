@@ -484,3 +484,10 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 ## Finalizer: tsnet-svc-youtrack-code CLOSED (2026-11-18)
 - review.passed on 81f798f: just test 66/67 (only the known absent plex-latency log), shape 63/63, ansible-lint production clean, M1 re-mutant red and restored, no play run. Task task-1795023106-d068 closed. Gate 1484 stays OPEN for the operator-run demo.
 - Next: `tsnet-svc-youtrack-docs` (task-1795023140-fe91, P3) is ready; advancing. After it closes only operator gates remain: park.
+
+## tsnet-svc-youtrack-docs (builder, 2026-11-18)
+- Guard first: test_first_install_identity_route gained svc:youtrack-present and "joins the tailnet as `youtrack`"-absent arms; red before docs edit, green after.
+- M1 (restore old phrase): FAIL: first install carries route ... (missing: ['C4c no longer says the container joins as `youtrack`']); FAIL: 1/17 checks failed
+- M2 (svc:youtrack -> svc:yt): FAIL: first install carries route ... (missing: ['C4c hosts the Tailscale Service svc:youtrack (DEC-009)']); FAIL: 1/17 checks failed
+- just test: 66/67; only failing step is scripts/test_plex_latency_runbook_shape.py (needs gitignored logs/plex-latency.jsonl, absent in this worktree; unrelated to this change).
+- Commit docs(youtrack): C4c is a tagged device hosting svc:youtrack (DEC-009).
