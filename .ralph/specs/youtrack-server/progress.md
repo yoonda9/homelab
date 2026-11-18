@@ -196,3 +196,19 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed, runbook-identity-breakglass)
 - DONE: runbook-identity-breakglass (task-1794964713-067b), review.passed: runbook shape 11/11, mutants killed; docs + guard only. Task closed.
 - Remaining: runner-check-baseline (8d03) ready; gate 1286 (operator, open); gate-cloudflare-oidc-monitors (48d2) blocked by 1286. Advancing for the queue master.
+
+## Operator note (2026-11-18T01:30Z, DEC-004: C4a dropped, no direct tailnet path)
+- Operator decision: tailnet devices get NO direct path to YouTrack. LAN = hosts entry 192.168.1.111 youtrack.yoonnation.com; off-LAN = Cloudflare Access (Step 4). Measurements behind it are in DEC-004.
+- Gate 1286 now closes on: route on CT 111 (APPLIED 2026-11-18 by the operator's agent, results recorded at close), C5 wizard from a LAN machine with the hosts entry, D4/D7/D8. C4a is not part of the close. The demo runs from a LAN machine, not "a tailnet laptop".
+- Do not add new text that relies on a tailnet path (split DNS, "over the tailnet", tailnet break-glass). Commit 753f6c7 already does: First install names C4a, Break-glass names the tailnet, and scripts/test_youtrack_runbook_shape.py pins both ("C4a" in the First-install order check, "tailnet alternative").
+- Next row to cut, ahead of other Step 5+ rows (it mutates the shared design): design-rev-no-tailnet-path. Plan/design: X1, R2.2, C4a row (dropped), C4b, R3.2 and section 4.9 item 7 break-glass (hosts entry only), Step 3 demo wording, section 2 diagram split-DNS edges. Runbook + guard: flip the pins rather than delete them (the guard asserts C4a and a tailnet break-glass are ABSENT, and that the hosts entry is the break-glass path).
+- OPEN, operator to answer before Step 6 code: how agents reach /mcp without a tailnet path (R5.4, X3, plan Step 6 "tailnet laptop"): LAN machines only, or off-LAN through a Cloudflare Access service token. Bootstrap (Step 5) runs from a LAN machine with the hosts entry.
+
+## Queue master note (queue.advance after runbook-identity-breakglass 067b)
+- Step 4's code row 067b is closed. Its live row 48d2 stays open and blocked by gate 1286 (operator-only).
+- Next ready row per the planner's route order: runner-check-baseline (task-1794961839-8d03, P4). Published tasks.ready for it. Visible under `ralph tools task ready --all`.
+- Gate 1286 is not touched and not closed.
+
+## Finalizer note (review.passed, runner-check-baseline)
+- DONE: runner-check-baseline (task-1794961839-8d03), commit 6288023: play-runner takes *ARGS, GPG key fetch skipped when present; 36/36 tests re-run, `just play-runner --check --diff` renders ARGS passthrough. Live VM 120 --check is operator-only and unverified. Task closed.
+- Remaining: gate 1286 (operator, open); gate-cloudflare-oidc-monitors (48d2) blocked by 1286. Unstarted: design-rev-no-tailnet-path (DEC-004, cut first), then deploy-independent rows of Steps 5-7. Advancing for the queue master.
