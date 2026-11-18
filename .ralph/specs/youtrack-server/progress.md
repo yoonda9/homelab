@@ -82,6 +82,30 @@ Steps 1, 2 DONE; Step 3 code done except this C4c wave (live half: gate 1484); S
   - **D6 (the phone app off-LAN through Access): no.** The operator reported that the YouTrack app cannot authenticate at https://youtrack.yoonnation.com. From .60 through the Cloudflare edge (`curl --resolve youtrack.yoonnation.com:443:104.21.20.47`), `/api/config?fields=version`, `/hub/api/rest/oauth2/auth` and `/hub/api/rest/oauth2/token` each answer 302 to mute-sun-0c20.cloudflareaccess.com/cdn-cgi/access/login/youtrack.yoonnation.com (the meta JWT shows service_token_status false, is_warp false). The app sends neither the CF_Authorization cookie nor `CF-Access-*` headers (youtrack-mobile HEAD eb30933: config.ts GET /api/config unauthenticated; auth-base.ts and oauth2-helper.ts make the token call natively).
   - ts.net premise, from the LAN: `GET /api/config?fields=ring(url,serviceId),mobile(serviceId,serviceSecret)` returns `ring.url` "/hub" (relative) and a mobile serviceId with no secret. The app prepends the typed URL to a relative ring.url (config.ts handleRelativeUrl), so an app pointed at https://youtrack.taile69cf7.ts.net stays on that host; no secret means it goes straight to "Log in with Browser". Proven only by gate 1484's demo (DEC-012).
 
+- code-assist:youtrack-server:step-03:gate-tsnet-node (`task-1794967208-1484`): live half run 2026-11-18 by the operator's agent on the operator's instruction. It ran from this worktree with main's mise env and touched CT 111 only. Diffs were redacted in the stream (every KEY=value line and every token, password or secret line), so no secret reached disk or the transcript.
+  - **Play #1 at 7821b06.**
+    - `--check --diff`: ok=43 changed=5. The compose file gained the tailscale service and its volume, .env gained TS_AUTHKEY, both youtrack routers gained the ts.net Host, and the serve dir and serve.json were added.
+    - Real run: ok=44 changed=6 (the dry run's 5 plus compose up).
+    - Container snapshot: only stack-tailscale-1 is new; the other 12 kept their id and StartedAt. The device is ct111-tailscale with tags [tag:ct111] and KeyExpiry none, and it advertises svc:youtrack.
+  - **Console fixes the operator made, each measured from fab:**
+    1. Host approval. Afterwards the host's own AllowedIPs gained the VIP and its caps gained service-host and services/youtrack.
+    2. **The default policy does not give clients a Service VIP.** After approval, fab's netmap still left the VIP out of the host peer's AllowedIPs. The explicit grant `autogroup:member` -> `svc:youtrack` `tcp:443` was needed. **D15:** the host's packet filter is exactly one rule, tcp/443 to the VIP from the 8 member devices. fab's own packet filter is empty, so the policy has no allow-all.
+    3. **The Service's port definition must match what the host serves.** It listed tcp:80 and tcp:443 while the host serves only 443, and clients got no VIP route until tcp:80 was removed.
+    4. **HTTPS certificates were off.** The TLS handshake failed with an internal-error alert, and the host log said "your Tailscale account does not support getting TLS certs". The operator enabled certificates.
+  - The first good curl returned 200 with SAMEORIGIN but **no HSTS**. The cause: tailscale serve terminates TLS and forwards plain HTTP to the :80 twin, and Traefik omits STS on non-TLS requests. Fixed in 0a42c79 (`forceSTSHeader: true`, a guard arm, 3 mutants that fail).
+  - **The tailnet was renamed mid-gate** from taile69cf7.ts.net to comet-wrasse.ts.net (MagicDNS suffix measured). The repo was re-pointed in 45e6f70.
+  - **Play #2 at 45e6f70.** `--check --diff`: changed=2 (forceSTSHeader and both Host rules in dynamic.yml; the name in serve.json). Real run: ok=44 changed=2. All 13 containers kept their id and StartedAt.
+  - **Demo from fab (a tailnet device):**
+    - `https://youtrack.comet-wrasse.ts.net/` returns HTTP/2 200 with `strict-transport-security: max-age=31536000; includeSubDomains` and X-Frame-Options SAMEORIGIN.
+    - `/api/config` returns 2026.2 with ring.url "/hub".
+    - **Host preservation holds (DEC-007 option a):** Traefik matched the ts.net Host, and /hub redirects 302 to https://youtrack.comet-wrasse.ts.net/hub/ with no :80.
+    - The tunnel path still answers 302 to Access, and the LAN :80 twin now also sends HSTS. The old taile69cf7 name is dead.
+  - **Hub, operator-directed:** done with a temporary admin token, now deleted from disk; the operator revokes it.
+    - The YouTrack service's baseUrls had its taile69cf7 entry replaced with https://youtrack.comet-wrasse.ts.net. The read-back diff shows only baseUrls changed.
+    - Probes: oauth2/auth with redirect_uri /oauth, /oauth?v2 and /admin/hub returns 303 to /hub/auth/login on both hosts. Before the change, the new name returned /hub/auth/oauth/error.
+    - Rollback: POST baseUrls [http://127.0.0.1:8080, https://youtrack.yoonnation.com].
+  - **Phone demo (operator, 2026-11-18): PASS.** With Tailscale on, the YouTrack app pointed at https://youtrack.comet-wrasse.ts.net logged in (DEC-012). This is X2's phone criterion. **Gate 1484 CLOSED.**
+
 ## Completed Steps
 - Step 1 — VM 112 infrastructure: DONE 2026-11-18. Code rows 74a3, 34d8, f0f5, 80c0, 9423, justfile-play-youtrack (5542232), a5b5; gate fcc7 closed by the operator after the live checks above (hosts.yml a77f11e).
 - Step 2 — `youtrack` role core: DONE 2026-11-18. Code rows 0b6c (ca7dec3), 5b46 (ff3748c), 6f79 (6073c7d), 5002 (7ef6851), 65e2 (f8db20c), 81c5 (5c8e7b5), 73f3 (ee0a6ae); gate 824d closed by the operator after the live checks above (D4 and D11 recorded). Follow-ups f986 and 59ac filed.
@@ -495,3 +519,10 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 ## Finalizer: tsnet-svc-youtrack-docs CLOSED (2026-11-18)
 - review.passed on 7f591c1: runbook guard 17/17; critic re-ran M1 and M2, each red 1/17 on the new arms; docs match the role (svc:youtrack serve config, traefik:80 proxy, vault_tailscale_ct111_authkey); diff scoped to 4 docs/guard files. Task task-1795023140-fe91 closed.
 - **Parked.** Ready set is operator gates only: 1484 (run `ansible-playbook site.yml --limit docker_host` from ansible/, then the demo in the 17:23Z operator note), 10bb, 8f94, c3f3, 63a1, b44a, c59d (deferred), aa0d, 49ab. Resume with `ralph run --continue` after the operator reports a gate result.
+
+## Operator note (2026-11-18T19:03Z; the tailnet was renamed to comet-wrasse.ts.net, and gate 1484's live half is done except the phone)
+- The operator renamed the tailnet's DNS name from taile69cf7.ts.net to comet-wrasse.ts.net. Read every earlier `taile69cf7` in this file, decisions.md and the task descriptions (1484, c59d) as `comet-wrasse`. The repo is re-pointed in 45e6f70: one variable, the runbook guard re-pinned, and an absence arm for the old name.
+- Gate 1484 evidence is under Verification Notes. It includes four Tailscale Services facts, now measured: host approval, the explicit grant, the port definition matching the serve config, and HTTPS certificates. Fixes landed with the gate: 0a42c79 (forceSTSHeader) and 45e6f70 (the rename). The only open item is the phone demo.
+- c59d (OIDC, deferred) must use https://youtrack.comet-wrasse.ts.net as its second redirect URL.
+- **Subdomain rename youtrack → track: DEFERRED (DEC-014).** Revisit after validation, and do not route it. If it is taken up after Step 7 or c59d, its scope includes GitLab's webhook and link pattern and the OIDC redirect URIs (DEC-014 has the full list).
+- **Gate 1484 CLOSED** (operator, after the phone app logged in on the ts.net URL). That unblocks aa0d's 1484 dependency; aa0d stays operator-only. The operator revokes the temporary Hub admin token used for the baseUrls change.
