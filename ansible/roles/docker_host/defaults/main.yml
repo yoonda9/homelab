@@ -73,6 +73,11 @@ docker_host_cloudflared_image: cloudflare/cloudflared:2026.7.1
 # not run in Docker, so Traefik reaches it over the LAN at this address.
 docker_host_plex_url: http://192.168.1.110:32400
 
+# YouTrack VM (112) backend for the file-provider router. YouTrack runs in a VM,
+# not Docker, so Traefik reaches it over the LAN. Must equal the tofu ip_cidr
+# address + youtrack_listen_port (cross-file guard in test_traefik_config_shape).
+docker_host_youtrack_url: http://192.168.1.112:8080
+
 # ACME registration email (Let's Encrypt). Overridable per environment.
 docker_host_acme_email: "admin@{{ domain }}"
 

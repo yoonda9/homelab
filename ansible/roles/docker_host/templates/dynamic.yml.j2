@@ -20,6 +20,19 @@ http:
         frameDeny: true
         referrerPolicy: strict-origin-when-cross-origin
 
+    # YouTrack's own header set. NOT security-headers: its frameDeny sends
+    # X-Frame-Options: DENY, which breaks YouTrack's same-origin framing. SAMEORIGIN
+    # only, and frameDeny must stay absent (guarded).
+    youtrack-headers:
+      headers:
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        contentTypeNosniff: true
+        customFrameOptionsValue: SAMEORIGIN
+        referrerPolicy: strict-origin-when-cross-origin
+        customRequestHeaders:
+          X-Forwarded-Proto: https
+
     # LAN + Tailscale (v4/v6) + the broad Docker private range. Internal routers
     # (whoami, extras) carry this so they are reachable on the LAN/Tailscale and
     # blocked from the WAN. 172.16.0.0/12 admits the Step-4 cloudflared hop's
@@ -102,7 +115,34 @@ http:
         - internal-allowlist@file
         - security-headers@file
 
+    # YouTrack (VM 112), internal-only, routed here because it is not in Docker.
+    # headers: youtrack-headers, never security-headers (frameDeny breaks it).
+    youtrack:
+      rule: "Host(`youtrack.{{ domain }}`)"
+      entryPoints:
+        - websecure
+      service: youtrack
+      middlewares:
+        - internal-allowlist@file
+        - youtrack-headers@file
+      tls:
+        certResolver: "{{ acme_resolver }}"
+
+    # Plain-HTTP twin the Cloudflare tunnel enters on (edge-terminated TLS, no tls).
+    youtrack-web:
+      rule: "Host(`youtrack.{{ domain }}`)"
+      entryPoints:
+        - web
+      service: youtrack
+      middlewares:
+        - internal-allowlist@file
+        - youtrack-headers@file
+
   services:
+    youtrack:
+      loadBalancer:
+        servers:
+          - url: "{{ docker_host_youtrack_url }}"
     plex:
       loadBalancer:
         servers:

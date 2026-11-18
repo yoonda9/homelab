@@ -8984,7 +8984,7 @@ def test_homepage_allowed_hosts() -> bool:
 # (design §5 order) plus the Traefik dashboard and the whoami smoke route — all
 # internal-allowlisted, none in public_services. Step 8 refreshed the
 # documentation-only group_vars list so it no longer omits `traefik`/`whoami`.
-INTERNAL_SERVICES = EXTRAS + ["traefik", "whoami"]
+INTERNAL_SERVICES = EXTRAS + ["traefik", "whoami", "youtrack"]
 
 
 def test_internal_services_lists_all_internal() -> bool:
@@ -9408,7 +9408,7 @@ WEB_TWIN_SUFFIX = "-web"
 # delivered tree has cannot pass by finding nothing (row A1/A2).
 EXPECTED_WEB_TWINS = frozenset(
     [f"{s}{WEB_TWIN_SUFFIX}" for s in EXTRAS + ["whoami"]]
-    + ["traefik-dashboard-web", "plex-web"]
+    + ["traefik-dashboard-web", "plex-web", "youtrack-web"]
 )
 
 # What the DOCKER provider resolves a router's service to when the router carries
@@ -9845,6 +9845,67 @@ def test_web_twins_double_their_websecure_sibling() -> bool:
     return ok
 
 
+def test_youtrack_route_shape() -> bool:
+    """YouTrack's file-provider route: own headers, never security-headers.
+
+    security-headers carries `frameDeny`, which breaks YouTrack, so the route uses
+    `youtrack-headers` (SAMEORIGIN, no frameDeny, HSTS, X-Forwarded-Proto https).
+    Both the websecure router and its :80 tunnel twin carry internal-allowlist +
+    youtrack-headers and NEVER security-headers; the router has a certResolver;
+    its Host() equals the host of `youtrack_base_url`; and the backend URL equals
+    the tofu address + `youtrack_listen_port`.
+    """
+    dynamic = _strip_comments(_read(DYNAMIC))
+    mw = _middleware_block(dynamic, "youtrack-headers")
+    mw_ok = (
+        re.search(r'(?m)^\s*customFrameOptionsValue:\s*SAMEORIGIN\s*$', mw) is not None
+        and re.search(r'frameDeny', mw) is None
+        and re.search(r'(?m)^\s*stsSeconds:\s*[1-9]\d*\s*$', mw) is not None
+        and re.search(r'(?m)^\s*X-Forwarded-Proto:\s*https\s*$', mw) is not None
+    )
+    failures = [] if mw_ok else ["youtrack-headers"]
+    for name in ("youtrack", "youtrack-web"):
+        block = _router_block(dynamic, name)
+        members = set(re.findall(r'(?m)^\s*-\s*(\S+)\s*$', block))
+        if not {"internal-allowlist@file", "youtrack-headers@file"} <= members:
+            failures.append(f"{name}:middlewares")
+        if "security-headers@file" in members or "security-headers" in block:
+            failures.append(f"{name}:security-headers")
+    if re.search(r'(?m)^\s*certResolver:\s*"\{\{\s*acme_resolver\s*\}\}"\s*$',
+                 _router_block(dynamic, "youtrack")) is None:
+        failures.append("youtrack:certResolver")
+    base = re.search(
+        r'(?m)^youtrack_base_url:\s*https://([^/\s]+)',
+        _read(ANSIBLE / "roles" / "youtrack" / "defaults" / "main.yml"),
+    )
+    hosts = _rule_hosts(_router_rule(_router_block(dynamic, "youtrack")))
+    dom = re.search(r'(?m)^domain:\s*(\S+)\s*$', _read(ANSIBLE / "group_vars" / "all" / "vars.yml"))
+    want = base.group(1) if base else None
+    rendered = frozenset(h.replace("{{ domain }}", dom.group(1)) for h in hosts) if dom else frozenset()
+    if want is None or rendered != frozenset([want]):
+        failures.append(f"youtrack:Host({sorted(hosts)} vs {want})")
+    port = re.search(
+        r'(?m)^youtrack_listen_port:\s*(\d+)',
+        _read(ANSIBLE / "roles" / "youtrack" / "defaults" / "main.yml"),
+    )
+    tofu = re.search(
+        r'youtrack-pve"\s*=\s*\{[^}]*?ip_cidr\s*=\s*"([\d.]+)/',
+        _read(REPO_ROOT / "tofu" / "locals.tf"),
+    )
+    url = re.search(
+        r'(?m)^docker_host_youtrack_url:\s*(\S+)\s*$',
+        _read(ROLE / "defaults" / "main.yml"),
+    )
+    if not (port and tofu and url) or url.group(1) != f"http://{tofu.group(1)}:{port.group(1)}":
+        failures.append(f"backend(url={url and url.group(1)}, tofu={tofu and tofu.group(1)}, port={port and port.group(1)})")
+    svc = _dynamic_service_block(dynamic, "youtrack")
+    if re.search(r'url:\s*"\{\{\s*docker_host_youtrack_url\s*\}\}"', svc) is None:
+        failures.append("service:url")
+    ok = not failures
+    print(f"{'OK' if ok else 'FAIL'}: youtrack route shape (failures={failures})")
+    return ok
+
+
 def test_templates_render_line_for_line() -> bool:
     """No template this guard reads carries Jinja that can MANUFACTURE a line.
 
@@ -10162,6 +10223,7 @@ def main() -> int:
         test_acme_resolver_is_dns_cf(),
         test_tunnel_web_routers_present(),
         test_web_twins_double_their_websecure_sibling(),
+        test_youtrack_route_shape(),
         test_templates_render_line_for_line(),
         test_no_undeclared_conditional_region(),
         test_every_compose_service_bounds_its_logs(),

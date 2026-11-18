@@ -49,3 +49,4 @@ internal_services:
   - prometheus
   - traefik
   - whoami
+  - youtrack
