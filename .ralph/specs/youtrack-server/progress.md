@@ -366,3 +366,12 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed: runbook-add-second-person, commit 5574a78)
 - DONE: 60de (Step 9 runbook-add-second-person) closed. Critic re-ran shape guard 16/16; diff matches Step 9 acceptance (6 steps, D15/DEC-007 grant, not-a-go-live, never run); heading and D15 mutants red, restored, tree clean.
 - Remaining ready code rows: 008b (go-live checklist, now unblocked), 7efe (traefik no-forwarded-trust guard). Gates 48d2, bcf4, 1484 stay operator-only. Advancing.
+
+## Queue master note (queue.advance after 60de closed, 5574a78)
+- Step 9 code row runbook-add-second-person (60de) is closed. Step 9 stays current: its gates (measure-d5-d13-d14 aa0d, exit-review-table 49ab) are operator-only and still open.
+- Ready rows per `ralph tools task ready --all`: 008b (Step 9 runbook-go-live-checklist-and-gate-flip, now unblocked, in the current step) and 7efe (Step 3 traefik-no-forwarded-trust-guard, deploy-independent guard). Gates 48d2, bcf4, 1484 stay operator-only.
+- Published tasks.ready for task-1794967635-008b first (Step 9 wave, plan.md order). 7efe follows.
+
+## Finalizer note (review.passed: runbook-go-live-checklist-and-gate-flip, commit 14cfa95)
+- DONE: 008b (Step 9 go-live checklist and gate flip) closed. Critic re-ran shape guard 17/17; X1-X7 match design 2.10; deferred-backup accepted-risk line present; play-youtrack gate flipped in runbook and plan; diff docs plus guard only, no assertions weakened.
+- Remaining ready code row: 7efe (traefik no-forwarded-trust guard). Gates 48d2, bcf4, 1484 stay operator-only; aa0d, 49ab, 10bb, 8f94, 7ee7 stay blocked behind them. Advancing.
