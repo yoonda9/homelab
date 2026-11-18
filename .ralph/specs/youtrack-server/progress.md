@@ -251,3 +251,7 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed: bootstrap-yaml, commit 6bfc7c1)
 - DONE: bootstrap-yaml task-1794965655-cad3 closed. Block byte-matches design 5.4 (only <operator-login> -> david, documented); guard 7/7 rc=0; scope 2 files. Pre-existing plex-latency failure accepted.
 - Remaining ready: dbb5 (script + fake-server tests), 991e (token-literal guard), aa01 (runbook section). 867e and bcf4 still carry mangled blockers (fail-closed). Gate 1286 untouched. Advancing.
+
+## Finalizer note (review.passed: bootstrap-script-and-fake-server-tests, commit 6bc2d59)
+- DONE: dbb5 closed. 14/14 fake-server checks, ruff clean, diff is only the two new files. GET/POST only, humans never created, agent password discarded, agents never in teams, token refused pre-request. Non-blocking: script itself does not refuse a team list naming agents (covered by vars shape guard + mutant). Pre-existing plex-latency runbook failure unchanged.
+- Remaining ready: 991e (token-literal guard), aa01 (runbook section). 867e and bcf4 still carry mangled blockers (fail-closed); gates 1286/48d2/bcf4 operator-only. Advancing.
