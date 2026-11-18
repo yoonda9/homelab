@@ -375,3 +375,12 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed: runbook-go-live-checklist-and-gate-flip, commit 14cfa95)
 - DONE: 008b (Step 9 go-live checklist and gate flip) closed. Critic re-ran shape guard 17/17; X1-X7 match design 2.10; deferred-backup accepted-risk line present; play-youtrack gate flipped in runbook and plan; diff docs plus guard only, no assertions weakened.
 - Remaining ready code row: 7efe (traefik no-forwarded-trust guard). Gates 48d2, bcf4, 1484 stay operator-only; aa0d, 49ab, 10bb, 8f94, 7ee7 stay blocked behind them. Advancing.
+
+## Queue master note (queue.advance after 008b closed, 14cfa95)
+- Step 9 code wave closed: 3c93, 60de and 008b are all closed. Step 9 stays current: its gates measure-d5-d13-d14 (aa0d) and exit-review-table (49ab) are operator-only and still open.
+- Only ready code row left: 7efe (traefik-no-forwarded-trust-guard, Step 3, P3, deploy-independent guard). Confirmed listed by `ralph tools task ready --all`.
+- Published tasks.ready for task-1794968038-7efe. Gates 48d2, bcf4, 1484, 10bb, 8f94, aa0d, 49ab and 7ee7 (blocked behind 48d2 and 1484) stay operator-only and not routed.
+
+## Finalizer note (review.passed: traefik-no-forwarded-trust-guard, commit 28d823d)
+- DONE: 7efe (Step 3 traefik-no-forwarded-trust-guard) closed. Critic: diff test-only (+24), no assertions weakened; suite rc=0, 0 FAIL; forwardedHeaders.insecure-on-web mutant reds, template restored byte-clean; comment-stripped block and names>=3 anti-vacuity.
+- No code rows left. Remaining open: operator gates 48d2, bcf4, 1484 (ready, operator-only); 10bb, 8f94, aa0d, 49ab, 7ee7 blocked behind them. Advancing so the queue master confirms queue.empty.
