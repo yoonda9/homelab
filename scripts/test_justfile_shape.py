@@ -402,6 +402,28 @@ def test_play_youtrack_limits_to_youtrack() -> bool:
     return ok
 
 
+def test_yt_bootstrap_runs_script_after_venv_sync() -> bool:
+    """`yt-bootstrap *ARGS: venv-sync` runs the bootstrap script, forwarding ARGS (Step 5).
+
+    The `venv-sync` dependency provisions the Python env the script needs; the
+    variadic `*ARGS` forwards `--dry-run` etc. The recipe runs from the repo root
+    (no `[working-directory]`), since the script path is root-relative.
+    """
+    text = _justfile_text()
+    header = re.search(r"^yt-bootstrap\s+\*ARGS\s*:", text, re.MULTILINE)
+    deps = _recipe_deps("yt-bootstrap", text)
+    body = _recipe_body("yt-bootstrap", text)
+    runs = re.search(
+        r"python3?\s+scripts/youtrack_bootstrap\.py\b[^\n]*\{\{\s*ARGS\s*\}\}", body
+    )
+    ok = header is not None and _mentions(deps, "venv-sync") and runs is not None
+    print(
+        f"{'OK' if ok else 'FAIL'}: yt-bootstrap *ARGS: venv-sync runs "
+        f"scripts/youtrack_bootstrap.py {{{{ARGS}}}} (deps={deps.strip()!r}, body={body.strip()!r})"
+    )
+    return ok
+
+
 def test_runner_reimage_replaces_vm_and_firewall() -> bool:
     """`runner-reimage NAME` replaces the VM and that runner's firewall objects (Step 10d).
 
@@ -472,6 +494,7 @@ TESTS = (
     test_build_all_sweeps_three,
     test_play_runner_limits_to_gitlab_runner,
     test_play_youtrack_limits_to_youtrack,
+    test_yt_bootstrap_runs_script_after_venv_sync,
     test_runner_reimage_replaces_vm_and_firewall,
     test_runner_smoke_runs_installed_script,
 )
