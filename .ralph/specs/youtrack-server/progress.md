@@ -1,11 +1,13 @@
 # Progress: YouTrack Server on VM 112
 
 ## Current Step
-Step 1 — VM 112 infrastructure: code complete; ⛔ gate-apply-vm112 (`task-1794955204-fcc7`) is open for the operator. Not yet in Completed Steps.
-Step 2 — `youtrack` role core: code wave cut 2026-11-17 (deploy-independent; its live demo waits on the Step 1 gate).
+Step 3 — ⛔ Traefik route, split DNS, wizard: next. Step 2's live check passed 2026-11-18 (gate 824d closed), so "Proof first" is satisfied and Step 3+ may be planned. The wizard has NOT been opened (it must be done through the hostname in Step 3).
+Step 2 follow-ups (deploy-independent, ready): configure-single-call (`task-1794963059-f986`), then jvm-option-removal (`task-1794963059-59ac`).
+Steps 1 and 2: DONE 2026-11-18 (see Completed Steps).
 
 ## Active Wave
-- Step 1 gate row: `task-1794955204-fcc7` (operator-run).
+- Step 1 gate row: `task-1794955204-fcc7` — CLOSED 2026-11-18 by the operator (results under Verification Notes).
+- Step 2 gate row: `task-1794957751-824d` — CLOSED 2026-11-18 by the operator (results under Verification Notes).
 - Step 2 code wave (materialized 2026-11-17 by the queue master from `.ralph/specs/youtrack-server/plan.md`): `role-defaults-meta` (`task-1794957743-0b6c`, ready) → `role-dirs-compose` (`task-1794957746-5b46`) and `site-play-adds-youtrack-role` (`task-1794957746-81c5`) and `role-upgrade-guard` (`task-1794957746-6f79`) → `role-configure` (`task-1794957751-5002`) → `role-run` (`task-1794957751-65e2`) → `cross-file-equalities` (`task-1794957751-73f3`). Gate row `gate-live-wizard-state` (`task-1794957751-824d`) is blocked by `role-run` and the Step 1 gate.
 - Step 1 wave details: see `plan.md` Step 1 table and `ralph tools task list`.
 
@@ -18,8 +20,38 @@ Step 2 — `youtrack` role core: code wave cut 2026-11-17 (deploy-independent; i
   - dest renamed 50-gitlab-runner.conf -> same needrestart FAIL line
   - restored: PASS 11/11. `just test`: 59/60 steps OK incl. ansible-lint production; the one FAIL is scripts/test_plex_latency_runbook_shape.py (plex-latency.jsonl absent in this worktree, unrelated to this change).
 
+- code-assist:youtrack-server:step-01:gate-apply-vm112 (`task-1794955204-fcc7`) — operator-run 2026-11-18 from this worktree at ee0a6ae.
+  - How it was run: this worktree has no terraform.tfstate and no mise.local.toml. Tofu, gen-inventory and ansible ran with the main checkout's env (`mise exec -C /home/user/Work/homelab`) and `-state=/home/user/Work/homelab/tofu/terraform.tfstate`, so there is still one state file. The apply used a saved plan (`tofu plan -out`, then `tofu apply <planfile>`) that was diffed line for line against the reviewed plan first. Pre-apply state snapshot: /home/user/Work/homelab/tofu/pre-youtrack.tfstate (serial 36).
+  - Pre-checks: VMID 112 absent (`qm config 112`: no such file); .112 no ping reply, ARP INCOMPLETE; local-lvm 1.08 TB available (>= 40 GB); template 9100 pkr-ubuntu26 present; operator key file set; preflight-tofu-auth OK (no PROXMOX_VE_API_TOKEN).
+  - `tofu plan` (the no-churn proof the plan asks to record): "Plan: 4 to add, 0 to change, 0 to destroy." Creates: `proxmox_virtual_environment_firewall_ipset.youtrack_ipfilter["youtrack-pve"]`, `proxmox_virtual_environment_firewall_options.youtrack["youtrack-pve"]`, `proxmox_virtual_environment_firewall_rules.youtrack["youtrack-pve"]`, `module.youtrack["youtrack-pve"].proxmox_virtual_environment_vm.dev_vm`. The moved block printed "terraform_data.gitlab_runner_operator_keys has moved to terraform_data.service_vm_operator_keys" with no destroy/create. CT 110, CT 111 and VM 120 refreshed with no changes.
+  - `tofu apply`: "Apply complete! Resources: 4 added, 0 changed, 0 destroyed." (VM created in 27s, id=112). State serial 36 -> 37, same lineage. A plan straight after: "No changes."
+  - `just gen-inventory`: hosts.yml gains only the `youtrack` group (youtrack-pve, 192.168.1.112, user, become), no "static design fallback" comments; committed a77f11e.
+  - cloud-init: done; "degraded" only for the Proxmox user-data `'user' of type string is deprecated` warning, identical on VM 120.
+  - `just play-youtrack` #1: ok=47 changed=21 unreachable=0 failed=0 skipped=15 (one retry on the 200/302/401 wait). #2: ok=37 changed=0 failed=0 skipped=21.
+  - SSH: key login as `user` OK. Password login (`-o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no`) -> "Permission denied (publickey)"; `sshd -T`: passwordauthentication no, kbdinteractiveauthentication no, permitrootlogin no, pubkeyauthentication yes.
+  - Egress from .112: `curl -m5` to https://192.168.1.111, https://192.168.1.50:8006 and https://192.168.1.120 all rc=28 (timeout). Positive controls: DNS via the router resolves; https://www.jetbrains.com returns 200.
+  - Ingress 8080: from the dev box .60, `nc -zv -w5 192.168.1.112 8080` -> "Connection timed out" (filtered). Positive control: from CT 111, `curl http://192.168.1.112:8080/` -> 200. On .112, docker-proxy listens on 0.0.0.0:8080 and [::]:8080, and localhost returns 200, so the block is the firewall, not a missing listener.
+  - VM 120 untouched: `ssh user@192.168.1.120 true` rc=0. `just play-runner --check` cannot run as written (the recipe takes no ARGS: "justfile does not contain recipe `--check`"), so `ansible-playbook site.yml --limit gitlab_runner --check` was run from ansible/: ok=48 changed=1 failed=0. The one change is "gitlab_runner : Add the GitLab apt GPG key" (get_url; the key file exists since 2026-11-09). Main's code (860183a) gives the identical recap, so this is the existing baseline, not a regression from this branch (whose site.yml diff only appends the youtrack play). The gate's literal "changed=0" was waived by the operator on that evidence; the baseline is filed as a follow-up row (see the operator note at the end of this file).
+
+- code-assist:youtrack-server:step-02:gate-live-wizard-state (`task-1794957751-824d`) — operator-run 2026-11-18 on VM 112 at a77f11e (same env/state setup as fcc7).
+  - Two plays: covered by the fcc7 runs (#1 changed=21, #2 changed=0), both on the Step 2 role.
+  - `docker inspect youtrack`: Config.Image = jetbrains/youtrack:2026.2.19840@sha256:3415da56...498a (the pin); RepoDigests = the same digest; State running / Running=true; StopTimeout=60; RestartPolicy unless-stopped; json-file max-size 10m max-file 3; User jetbrains; mounts backups, conf, data, logs under /srv/youtrack -> /opt/youtrack.
+  - Stamps: conf/.homelab-configure-args = "--base-url=https://youtrack.yoonnation.com -J-Ddisable.configuration.wizard.on.upgrade=true -J-Djetbrains.hub.auth.login.throttling.enabled=true". conf/youtrack.jvmoptions active lines = exactly those two -D options. /srv/youtrack/.deployed-image = the pin. conf/internal/bundle.properties: base-url=https\://youtrack.yoonnation.com, listen-port=8080 (so the deployed two-call form kept --base-url through the -J call).
+  - `docker logs youtrack`: "JetBrains YouTrack 2026.2 Configuration Wizard will be available on [https://youtrack.yoonnation.com/?wizard_token=<redacted>] after start". The wizard was not opened. The token lives in conf/internal/services/configurationWizard/wizard_token.txt; it was never printed or recorded.
+  - **D4 (wizard state):** `curl -s http://127.0.0.1:8080/api/config?fields=version` -> HTTP 404 "Not Found", SERVLET InstallerServletDispatcher. The REST API is not served before the wizard completes; GET / -> 200 (the installer). Re-measure after setup in Step 3 (plan: "/api/config without auth after setup").
+  - **D11 (one call or two):** one `configure --base-url=... -J... -J...` call is accepted (rc=0). Measured in scratch conf dirs on VM 112 with the pinned image: single call vs two calls -> identical non-secret settings (bundle.properties minus installation-uuid and additional-keystore-password, plus the active jvmoptions lines), and both identical to the live conf. Control: a base-url-only conf differs (no -D lines; youtrack.jvmoptions is not created at all), so the comparison discriminates. Verdict: collapse allowed -> filed configure-single-call (`task-1794963059-f986`).
+  - **D11 side question:** `-Ddisable.configuration.wizard.on.upgrade=true` does NOT suppress the fresh-install wizard (the wizard line above appeared with it set).
+  - **Extra finding (-J semantics):** -J options accumulate across calls (J1 then J2 separately leaves both active); removing one needs `-J+D<prop>` (writes a `+D<prop>` line). So dropping an entry from youtrack_jvm_options would re-run configure but leave the old option active -> filed jvm-option-removal (`task-1794963059-59ac`, blocked by f986). Scratch dirs removed; live conf mtime unchanged (2026-11-17 19:25:56 -0500, VM local time).
+  - **Guard demo** (`just play-youtrack --check -e youtrack_image=jetbrains/youtrack:<tag>@sha256:<64 zeros>`; the guard task has check_mode false, so it runs for real while the rest is dry):
+    - older pin 2026.1.10000 -> failed=1 at "Refuse unsafe YouTrack upgrades and any downgrade": "upgrade_guard: pin (2026, 1, 10000) is older than the deployed (2026, 2, 19840): decreases are refused". changed=0.
+    - newer pin 2026.3.1 without allow -> failed=1 at the same task: "upgrade_guard: pin (2026, 3, 1) is newer than the deployed (2026, 2, 19840): pass -e youtrack_allow_upgrade=true". changed=0.
+    - Before/after snapshot (container StartedAt and image, mtimes of compose.yml, .deployed-image and .homelab-configure-args): identical.
+    - Deviation from the plan's demo wording: the newer-pin message names the -e flag, not "the runbook pointer". The runbook's Upgrade section is not written yet (Step 9: runbook-upgrade-restore-firewall-rollback); that row should also make the refusal point at docs/runbooks/youtrack.md#upgrade. The older-pin wording is "decreases are refused" rather than the plan's "refusing downgrade" (same meaning).
+  - **Stop/restart:** `docker stop -t 60 youtrack` -> rc=0 in 2s, ExitCode 0, OOMKilled false, logs end "YouTrack process finished / Launcher is exiting" (graceful). Next `just play-youtrack` -> ok=39 changed=1 failed=0 (only "Start the container"); Running=true, StartedAt 2026-11-18T00:49:50Z, GET / -> 200. Play after that -> ok=37 changed=0 failed=0.
+
 ## Completed Steps
-(none)
+- Step 1 — VM 112 infrastructure: DONE 2026-11-18. Code rows 74a3, 34d8, f0f5, 80c0, 9423, justfile-play-youtrack (5542232), a5b5; gate fcc7 closed by the operator after the live checks above (hosts.yml a77f11e).
+- Step 2 — `youtrack` role core: DONE 2026-11-18. Code rows 0b6c (ca7dec3), 5b46 (ff3748c), 6f79 (6073c7d), 5002 (7ef6851), 65e2 (f8db20c), 81c5 (5c8e7b5), 73f3 (ee0a6ae); gate 824d closed by the operator after the live checks above (D4 and D11 recorded). Follow-ups f986 and 59ac filed.
 
 ## Step 1 wave — row status
 - DONE: vm-harden-role (task-1794955091-74a3) — commit 7f1b16b, review.passed (guard 11/11, ansible-lint OK, runner role diff empty).
@@ -72,3 +104,54 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed, role-upgrade-guard 6073c7d)
 - DONE: role-upgrade-guard (task-1794957746-6f79) — commit 6073c7d, review.passed (guard 17/17, role shape 10/10; helper covers missing/equal/older/newer x allow x archive none/stale/corrupt/partial; numeric compare, fail-closed on unparseable; wired after dirs, check_mode false). ansible-lint not re-runnable here (vault-pass env); builder reported clean. Task closed.
 - Next ready: site-play-adds-youtrack-role (task-1794957746-81c5), role-configure (task-1794957751-5002); role-run unblocks after configure. ⛔ gate-apply-vm112 stays operator-gated.
+
+## Queue master note (queue.advance after role-upgrade-guard 6073c7d)
+- Step 2 wave: role-upgrade-guard closed. Ready set (`ralph tools task ready`): site-play-adds-youtrack-role (task-1794957746-81c5, P2), role-configure (task-1794957751-5002, P2). Gate `task-1794955204-fcc7` stays operator-gated.
+- Published tasks.ready for role-configure first: it is the only open blocker of role-run (task-1794957751-65e2), so it is on the critical path. site-play has no dependents apart from the gate and remains ready for the next iteration.
+
+## Finalizer note (review.passed, role-configure 7ef6851)
+- DONE: role-configure (task-1794957751-5002) — commit 7ef6851, review.passed (design 4.4 row 4: stamp under conf/, jvmoptions trigger, stop -t 60 only, two-call switch default false pending D11, wired in main.yml; role-shape 12/12, ansible-lint 0 failures). Two-call -J overwrite semantics unmeasured; covered by live gate D11. Task closed.
+- Next ready: site-play-adds-youtrack-role (task-1794957746-81c5); role-run (task-1794957751-65e2) now unblocked. Gate fcc7 stays operator-gated.
+
+## Queue master note (queue.advance after role-configure 7ef6851)
+- Step 2 wave: role-configure closed. Ready set (`ralph tools task ready`): role-run (task-1794957751-65e2, P2), site-play-adds-youtrack-role (task-1794957746-81c5, P2). Gate task-1794955204-fcc7 stays operator-gated.
+- Published tasks.ready for role-run first: it is the only open blocker of cross-file-equalities (task-1794957751-73f3) and of the Step 2 live gate (task-1794957751-824d), so it is on the critical path. site-play has no dependents apart from the gate and remains ready for the next iteration.
+
+## Finalizer note (review.passed, role-run f8db20c)
+- DONE: role-run (task-1794957751-65e2) — commit f8db20c, review.passed (role shape 13/13, ansible-lint clean; 3 mutants red: 401 dropped, State.Running, compose drift; task-order guard exact; stamp copy unconditional/idempotent). just test only fails env-only plex-latency shape, untouched by diff. Task closed.
+- Next ready: site-play-adds-youtrack-role (task-1794957746-81c5); cross-file-equalities (task-1794957751-73f3) now unblocked. Gates fcc7 and 824d stay operator-gated.
+
+## Queue master note (queue.advance after role-run f8db20c)
+- Step 2 wave: role-run closed. Ready set (`ralph tools task ready`): site-play-adds-youtrack-role (task-1794957746-81c5, P2), cross-file-equalities (task-1794957751-73f3, P3). Gate fcc7 stays operator-gated.
+- Published tasks.ready for site-play-adds-youtrack-role first: it edits the shared site.yml play shape (order mutators before decorators); cross-file-equalities is guard-only and stays ready for the next iteration.
+
+## Finalizer note (review.passed, site-play-adds-youtrack-role 5c8e7b5)
+- DONE: site-play-adds-youtrack-role (task-1794957746-81c5) — commit 5c8e7b5, review.passed (roles [vm_harden, youtrack], needrestart exclude docker/containerd; layout guard 22 OK / 0 FAIL; 2 mutants red). ansible syntax-check fails only on missing geerlingguy.docker (env). Task closed.
+- Next ready: cross-file-equalities (task-1794957751-73f3). Gates fcc7 and 824d stay operator-gated.
+
+## Queue master note (queue.advance after site-play-adds-youtrack-role 5c8e7b5)
+- Step 2 wave: site-play-adds-youtrack-role closed. Ready set (`ralph tools task ready`): cross-file-equalities (task-1794957751-73f3, P3). Gates fcc7 and 824d stay operator-gated.
+- Published tasks.ready for cross-file-equalities: it is the last code row of the Step 2 wave; the only remaining open items are the two operator gates.
+
+## Finalizer note (review.passed, cross-file-equalities ee0a6ae)
+- DONE: cross-file-equalities (task-1794957751-73f3) — commit ee0a6ae, review.passed (listen-port==firewall dport guard 14/14; mutant dport 8080->8082 reds exactly that check; test-only +8 lines, nothing weakened). Task closed.
+- Step 2 code rows all closed. Only open tasks: gates fcc7 (apply VM 112) and 824d (live wizard-state), both operator-gated. Steps 3-9 unstarted; advancing so the planner can cut the next deploy-independent row (e.g. Step 5 yt-bootstrap code) or park.
+
+## Queue master note (queue.advance after cross-file-equalities ee0a6ae)
+- Step 2 wave: all code rows closed. `ralph tools task ready` lists only gate-apply-vm112 (`task-1794955204-fcc7`, P4, ⛔ operator: `just apply` on VM 112, commit hosts.yml, play-youtrack x2, live checks). gate-live-wizard-state (`task-1794957751-824d`) is open and blocked by that gate.
+- Ready set is entirely operator-gated, so no tasks.ready is published; the loop parks with queue.empty for the finalizer. Step 3+ stays held per plan.md "Proof first" until Step 2's live check passes. No new rows were cut.
+
+## Finalizer note (PARKED on queue.empty)
+- Blocked: ready set is entirely operator-gated. gate-apply-vm112 (task-1794955204-fcc7: `just apply` on VM 112, gen-inventory + commit hosts.yml, play-youtrack x2, live demo checks) waits on the operator; gate-live-wizard-state (task-1794957751-824d) is blocked by it. All Step 2 code rows are closed. Steps 3-9 are held until the Step 2 live check passes (plan "Proof first").
+- Resume: operator runs the fcc7 gate and closes it, then `ralph run --continue`; route to the 824d live checks, then plan Step 3.
+
+## Operator note (gate-apply-vm112 CLOSED 2026-11-18)
+- Operator ran gate fcc7 end to end (apply, gen-inventory + hosts.yml a77f11e, play-youtrack x2, live checks); results under Verification Notes; the task is closed. Step 1 moved to Completed Steps.
+- Waived: "just play-runner --check changed=0". The recipe takes no ARGS, and the equivalent ansible-playbook --check reports changed=1 on the GitLab GPG-key get_url from main's code too (existing baseline). Filed as task-1794961839-8d03 (key code-assist:youtrack-server:step-08:runner-check-baseline, P4), blocked by 824d per "Proof first"; it is a prerequisite for Step 8's exactly-the-comment-line --check --diff demo.
+- Ready set now: gate-live-wizard-state (task-1794957751-824d) only. Operator reminder: VM 112 exists only in main's state, not main's code; do not run just apply from /home/user/Work/homelab before youtrack-eval merges (it would plan to destroy VM 112). Worktree tofu/ansible runs need main's env and -state (see the gate entry under Verification Notes).
+
+## Operator note (gate-live-wizard-state CLOSED 2026-11-18)
+- Operator ran gate 824d (inspect, stamps, logs, D4, D11, guard demo, stop/restart); results under Verification Notes; the task is closed. Step 2 moved to Completed Steps. The wizard was not opened.
+- D4 in wizard state: /api/config -> 404 (InstallerServletDispatcher). D11: one configure call accepted, identical conf; the fresh-install wizard ignores disable.configuration.wizard.on.upgrade.
+- Filed from the measurements: configure-single-call (task-1794963059-f986, P3, ready) and jvm-option-removal (task-1794963059-59ac, P3, blocked by f986). Both are deploy-independent code rows. For Step 9's runbook-upgrade row: make the newer-pin refusal point at docs/runbooks/youtrack.md#upgrade (the plan's demo expects a runbook pointer; today it names only the -e flag).
+- Next: plan Step 3 (⛔ Traefik route on CT 111, split DNS, wizard through the hostname). Its live parts touch CT 111 and are operator-gated.
