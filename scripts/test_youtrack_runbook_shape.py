@@ -263,6 +263,33 @@ def test_gitlab_and_rotation_body() -> bool:
     return _report(not bad, f"GitLab section and both rotations are pinned (missing: {bad})")
 
 
+def test_add_second_person_body() -> bool:
+    """Step 9: six ordered steps, D15 grant, not-a-go-live-condition, never run by Step 9."""
+    s = _sub(_section(_body(), "Add a project"), "Add the second person")
+    low = s.lower()
+    steps = re.findall(r"^(\d+)\. ", s, re.M)
+    checks = {
+        "subsection exists": bool(s.strip()),
+        "exactly six numbered steps": steps == ["1", "2", "3", "4", "5", "6"],
+        "step order: policies, grant, account, bootstrap, phone app, verify": _ordered(
+            s,
+            ("C1 and C2 Allow", "D15", "random discarded password", "`humans`", "phone app", "OIDC login"),
+        ),
+        "tailnet grant is D15 of DEC-007, limited to the youtrack node": "D15" in s
+        and "DEC-007" in s
+        and re.search(r"only the youtrack node|limited to the youtrack node", low) is not None,
+        "tailnet step is conditional": re.search(r"if they join the tailnet", low) is not None,
+        "account uses the Access email": "Access email" in s,
+        "bootstrap is operator-run": "just yt-bootstrap" in s and "operator-run" in low,
+        "verifies LAN and off-LAN": "LAN" in s and "off-LAN" in s,
+        "seats 3 to 4": re.search(r"3\s+to\s+4", s) is not None,
+        "not a go-live condition": re.search(r"not a go-live condition", low) is not None,
+        "run only if they join, before or after go-live": "only if" in low and "before or after go-live" in low,
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"Add the second person carries its six steps and the not-a-go-live statement (missing: {bad})")
+
+
 def _ordered(s: str, needles) -> bool:
     pos = [s.lower().find(n.lower()) for n in needles]
     return all(p >= 0 for p in pos) and pos == sorted(pos)
@@ -306,6 +333,7 @@ def main() -> int:
         test_bootstrap_body(),
         test_agent_access_body(),
         test_gitlab_and_rotation_body(),
+        test_add_second_person_body(),
         test_references_resolve(),
     ]
     total, passed = len(results), sum(results)

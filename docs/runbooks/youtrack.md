@@ -330,6 +330,28 @@ before expiry; the headers on the hook are the second half of the job.
 
 Not yet written (Step 9).
 
+### Add the second person
+
+Run this only if they join, at any time, before or after go-live. It is
+**not a go-live condition**: X1-X7 are proven with the operator alone and
+nothing in the exit review waits on it. Step 9 writes and guards this
+procedure; it never runs it.
+
+1. Add their email to the C1 and C2 Allow policies (the Access app and the
+   OIDC SaaS app), beside the operator's.
+2. If they join the tailnet: invite them, then add the D15 grant of DEC-007,
+   limited to the youtrack node, so they reach only that node and nothing
+   else on the tailnet. Skip this step if they use only Cloudflare Access.
+3. Create their YouTrack account the way C6 made the operator's: email = their
+   Access email, a random discarded password. OIDC *User creation* stays off.
+4. Add their login to the bootstrap `humans` list, then run
+   `just yt-bootstrap` (operator-run, with a minted session token, deleted
+   afterwards; see Bootstrap).
+5. Set up the phone app off-LAN through Access.
+6. Verify their OIDC login on the LAN (hosts entry) and off-LAN.
+
+Seats go from 3 to 4 and `humans` from 1 member to 2.
+
 ## Break-glass
 
 Use this when Cloudflare is out of the path (Access outage, a broken OIDC app)
