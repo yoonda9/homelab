@@ -384,3 +384,15 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed: traefik-no-forwarded-trust-guard, commit 28d823d)
 - DONE: 7efe (Step 3 traefik-no-forwarded-trust-guard) closed. Critic: diff test-only (+24), no assertions weakened; suite rc=0, 0 FAIL; forwardedHeaders.insecure-on-web mutant reds, template restored byte-clean; comment-stripped block and names>=3 anti-vacuity.
 - No code rows left. Remaining open: operator gates 48d2, bcf4, 1484 (ready, operator-only); 10bb, 8f94, aa0d, 49ab, 7ee7 blocked behind them. Advancing so the queue master confirms queue.empty.
+
+## Queue master note (queue.advance after 7efe closed, aed9585)
+- Step 3 traefik-no-forwarded-trust-guard (7efe) is closed. No code rows are left in plan.md's current or later steps.
+- Ready set per `ralph tools task ready --all` is only operator gates: 48d2 (Step 4), bcf4 (Step 5 bootstrap run), 1484 (Step 3 tsnet node). Nothing deploy-independent is ready.
+- Open and blocked: 7ee7 (youtrack-web-forwarded-port, blocked by 48d2 and 1484); 10bb (blocked by bcf4); 8f94 (blocked by 48d2 and bcf4); aa0d (blocked by 48d2, bcf4 and 1484); 49ab (blocked by aa0d, 10bb and 8f94).
+- Not filed: the Step 8 gate (VM 120 adopts vm_harden). Plan.md lists it as a single gated step and the queue master never invents tasks, so cutting it is the strategist's call. Exit review 49ab does not depend on it.
+- Publishing queue.empty so the finalizer can decide between advance, park and finish. Current Step header above is stale (it still reads Step 4).
+
+## Finalizer note (queue.empty, PARKED)
+- PARKED: every open row is operator-gated. Ready: 48d2 (Step 4 Cloudflare Access/OIDC/monitors), bcf4 (Step 5 bootstrap run), 1484 (Step 3 tsnet node). Blocked behind them: 7ee7, 10bb, 8f94, aa0d, 49ab. No deploy-independent code row remains; plan steps are not all done, so no LOOP_COMPLETE.
+- Step 8 gate (VM 120 adopts vm_harden) is still unfiled; a strategist call, and 49ab does not depend on it.
+- Resume: operator runs a gate (48d2/bcf4/1484), closes it, then `ralph run --continue`; use `ralph tools task ready --all` (loop-scoped ready hides older rows).
