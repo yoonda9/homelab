@@ -13,16 +13,16 @@ This document can be read on its own.
 
 We are deploying JetBrains **YouTrack Server 2026.2** (free plan, 10 users or fewer) as the project manager for a 2-person team. The team needs four features: Epics, a Knowledge Base, GitLab.com linking, and access for AI agents over MCP and REST.
 
-**The second person is optional.** They may never join. Nothing in the build, the eval or go-live waits on them. Every place that would hold their identity (Access policies, the OIDC app, the `humans` group, the tailnet, the seat budget) is designed to take them later. Their onboarding is a planned, repeatable runbook procedure (§4.9 item 6).
+**The second person is optional.** They may never join. Nothing in the build, the eval or go-live waits on them. Every place that would hold their identity (Access policies, the OIDC app, the `humans` group, the seat budget) is designed to take them later. Their onboarding is a planned, repeatable runbook procedure (§4.9 item 6).
 
 **Where it runs.** YouTrack runs as the official Docker image on a new Proxmox **VM 112** (`192.168.1.112`, Ubuntu 26.04). It sits behind the existing **Traefik on CT 111** at `https://youtrack.yoonnation.com`.
 
 **Evaluation becomes live, unchanged.** The evaluation install is the live install. The base URL, data location, license (Free Plan, never a trial), version pin and projects (HOMELAB, LUMO) are all final from day one. Go-live is a decision taken when the exit criteria (§2.10) hold. Nothing is migrated or rebuilt.
 
-**Exposure.** YouTrack is **never directly reachable from the internet**. Every request first passes one of three gates:
+**Exposure.** YouTrack is **never directly reachable from the internet**. Every request first passes one of two gates:
 - **Cloudflare Access:** SSO for browsers, or a service token for the GitLab webhook path. It's enforced at the Cloudflare edge **and again at `cloudflared`** ("Protect with Access"), so deleting or mistyping the Access app fails *closed*.
-- **Tailscale:** for phones and Claude Code.
-- **The LAN allow list.**
+- **The LAN allow list:** LAN machines (Claude Code, the bootstrap script) reach `192.168.1.111:443` through a hosts entry. There is no tailnet path (DEC-004).
+
 
 YouTrack's own login is delegated to Cloudflare Access acting as an OIDC identity provider.
 
@@ -91,7 +91,7 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
   - WAN-IP hairpin (NAT loopback to the port-forwards) is measured as on VM 120 and closed the same way.
 
   [Q11, revised]
-- **R2.7** LAN browsers that aren't on Tailscale use the tunnel and Access path; there is no router DNS override. [requirements checkpoint: assumption stated and accepted]
+- **R2.7** LAN browsers without the hosts entry use the tunnel and Access path; there is no router DNS override. [requirements checkpoint: assumption stated and accepted]
 
 ### 2.3 Identity
 - **R3.1** Human sign-in uses YouTrack's **OIDC auth module**, pointed at a Cloudflare Access **OIDC SaaS app** whose policy names the same human emails as R2.1.
@@ -132,7 +132,7 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
 
   [Q7, revised]
 - **R5.3** Admins mint one named permanent token per client (e.g. `laptop-<name>-claude-code`). Each token is revocable on its own, and the runbook covers revocation. [Q7]
-- **R5.4** Agents connect from tailnet machines only. Claude Code gets the token from a secret store, through `.mcp.json` `${YT_MCP_TOKEN}` expansion or `headersHelper`, never as a literal on the command line, which would end up in shell history and `~/.claude.json`. [Q8, revised]
+- **R5.4** Agents connect from LAN machines only (hosts entry, DEC-004; R2.4 rules out an `/mcp` Access path). Claude Code gets the token from a secret store, through `.mcp.json` `${YT_MCP_TOKEN}` expansion or `headersHelper`, never as a literal on the command line, which would end up in shell history and `~/.claude.json`. [Q8, revised]
 
 ### 2.6 Work model
 - **R6.1** Projects **HOMELAB** and **LUMO**: keys all-caps, **Default** template (`Type` includes `Epic`), team `humans`. Real work starts in them from day one. [Q13, Q14]
@@ -184,9 +184,9 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
 2. **X2 Access:**
    - the operator signs in through Cloudflare OIDC on the LAN and off-LAN
    - break-glass works with Cloudflare blocked
-   - the phone app works over Tailscale for the operator
+   - the phone app logs in off-LAN through Cloudflare Access for the operator (OIDC browser flow, D6)
    - from outside, YouTrack is unreachable without Access or a service token, and the Access-guard monitor is green
-3. **X3 Agents:** Claude Code on a tailnet laptop creates and updates an issue and **creates and updates** a KB article over `/mcp`. A delete attempt **on a throwaway issue** is refused.
+3. **X3 Agents:** Claude Code on a LAN laptop (hosts entry) creates and updates an issue and **creates and updates** a KB article over `/mcp`. A delete attempt **on a throwaway issue** is refused.
 4. **X4 GitLab:**
    - LUMO IDs render as links in GitLab
    - a `LUMO-n` commit **and an MR** attach through webhook → Service Auth
@@ -207,9 +207,9 @@ flowchart TB
     GL["GitLab.com<br/>34.74.90.64/28, 34.74.226.0/24"]
     CFE["Cloudflare edge<br/>Access: youtrack (SSO) · youtrack-hooks (Service Auth)<br/>OIDC SaaS app: YouTrack sign-in"]
   end
-  subgraph Tailnet
+  subgraph Roaming["Off-LAN (DEC-004: no tailnet path)"]
     PH["Phones: YouTrack app"]
-    LT["Laptops: browser + Claude Code (MCP)"]
+    LT["Laptops off-LAN: browser only"]
   end
   subgraph LAN["LAN 192.168.1.0/24"]
     subgraph CT111["CT 111 docker-host .111"]
@@ -303,7 +303,7 @@ flowchart LR
   VH --> H120
   YR --> H112
   DH --> H111
-  BS -->|REST over tailnet| H112
+  BS -->|REST over LAN, hosts entry| H112
 ```
 
 ### 3.4 Backup and restore data flow (L0 only; the rest is deferred to Appendix G)
@@ -398,7 +398,7 @@ A sixth task, `health.yml` (backup-health metric), is deferred (Appendix G).
 - **`scripts/youtrack_bootstrap.py`:** stdlib `urllib` + PyYAML.
   - It reads `youtrack_bootstrap:` from `ansible/group_vars/youtrack/vars.yml`.
   - Its token comes from the `YOUTRACK_ADMIN_TOKEN` environment variable of this one command, or a hidden prompt. It refuses an empty value or `CHANGEME`.
-  - It talks to `https://youtrack.yoonnation.com` over the tailnet.
+  - It talks to `https://youtrack.yoonnation.com` over the LAN through the hosts entry.
 - **Steps**, each GET by natural key → compare → POST if different, with `fields=` explicit:
   1. `GET /api/users/me`: abort unless admin.
   2. Backup schedule: `POST /api/admin/databaseBackup/settings` `{cronExpression, filesToKeep, archiveFormat: TAR_GZ, isOn: true}`.
@@ -446,7 +446,7 @@ A sixth task, `health.yml` (backup-health metric), is deferred (Appendix G).
    2. (dropped, DEC-004: no tailnet path, so no invite or grant)
    3. their YouTrack account (C6 pattern: Access email, random discarded password)
    4. their login added to the bootstrap `humans` list, then an operator-run `just yt-bootstrap`
-   5. the phone app over Tailscale
+   5. the phone app off-LAN through Access
    6. verify their OIDC login on the LAN and off-LAN
 
    Seats go from 3 to 4.
@@ -601,14 +601,14 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
 
 ### 7.2 Live verification (maps to §2.10)
 - **Build:** two `play-youtrack` runs → `changed=0`. *License Details* shows Free. *Update Info* is present. AI is off.
-- **Exposure, from an off-tailnet, off-LAN client:**
+- **Exposure, from an off-LAN client:**
   - `curl -I` → a redirect to Access
   - the webhook path without a token → 403, and with the token from a non-GitLab IP → 403
   - `curl -6` to the WAN address → nothing
   - from a LAN host other than .111: `nc 192.168.1.112 8080` is filtered
   - from VM 112: `curl https://192.168.1.111` fails (egress), and the WAN-IP hairpin is measured
 - **Fail-closed drill:** temporarily remove the youtrack Access app → the guard monitor goes red, and the tunnel returns 403 (not YouTrack). Then restore it.
-- **Identity:** OIDC for the operator from all three paths. Break-glass with the Cloudflare team domain blocked. The phone app over Tailscale. The second person's checks are the last step of §4.9 item 6, run only if they join.
+- **Identity:** OIDC for the operator from all three paths. Break-glass with the Cloudflare team domain blocked. The phone app off-LAN through Access. The second person's checks are the last step of §4.9 item 6, run only if they join.
 - **Agents:** MCP `create_issue`, `update_issue`, `create_article`, `update_article`. DELETE on a **throwaway** issue → 403. History shows `agent`.
 - **GitLab:** a `LUMO-n` commit and MR attach. The disable→enable header test. The rotation rehearsal.
 - **Backups (L0):** the first archive exists after 02:00. Record `tar -tzf | head`, its file mode, and whether it is written atomically (§8 D3). The deferred phase's live checks are in Appendix G.
@@ -646,7 +646,7 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
 - **Exposure:** internal-only; a public webhook host (kept as the fallback); fully public.
 - **Identity:** local + TOTP; Google module (fallback); GitLab OIDC.
 - **GitLab:** links only; VCS later; a bot user; commit commands; GitHub for HOMELAB.
-- **Agents:** hybrid OAuth + bot; a bot per agent; agents as humans; CI/off-tailnet; global Observer; agents in project teams.
+- **Agents:** hybrid OAuth + bot; a bot per agent; agents as humans; CI/off-LAN; global Observer; agents in project teams.
 - **Backups:** host pull + restic → B2; VM restic → B2 (offsite deferred).
 - **Email:** Gmail; a transactional provider.
 - **VM:** copied hardening; bigger; no egress limits.
@@ -665,7 +665,7 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
 3. Archive contents (Hub DB? `conf/`?), the file mode, **whether writes are atomic** (temp name + rename?), and how `backupStatus` reads during a backup.
 4. `/api/config?fields=version` without auth, **in wizard state** (Step 2) and after setup.
 5. Live updates (SSE) through Traefik's 60 s `readTimeout`.
-6. The phone app over Tailscale (OIDC browser flow).
+6. The phone app through Cloudflare Access, off-LAN (OIDC browser flow).
 7. Whether the Free key carries a "valid until" date.
 8. Whether the wizard registers extra Hub base URLs; whether "Create Admin Username" renames or adds an account.
 9. REST: project creation without `template` = the Default template (Type includes Epic); writable `swimlaneSettings`; effective-permission read-back.
@@ -674,7 +674,7 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
 12. Throttling scope (per login or per IP) and how the `-J` flag and the UI toggle interact.
 13. Whether YouTrack calls its own base URL from VM 112.
 14. WAN-IP hairpin from VM 112; IPv6 reachability of CT 111's published ports from the WAN.
-15. The current tailnet ACL/subnet routes. Measured only if the second person joins (C4b); not part of X7.
+15. (dropped, DEC-004: no tailnet path, so no ACL or subnet route to measure)
 
 ### E. Accepted risks
 - **Backups deferred; live may start on L0 alone** (user directive, 2026-11-17).
@@ -725,7 +725,7 @@ Four fresh-context reviewers. Every finding below was verified against the files
 | Fact-check | Contributor lacks Apply Commands Silently | Asserted absent, not removed (R5.2) |
 | Fact-check | Swimlanes likely writable; "no template" means default settings | §4.6 steps 6, 8; §8 D9 |
 | User (rev 3) | "Actually, let's defer backups". Follow-ups: keep YouTrack's built-in daily backup; go-live may happen without the deferred work | R7.1 stays. R7.2–R7.4, the drill (§4.7a), C9, the backup monitors in C10, the 9100 rule, `health.yml` and the drill tofu, inventory, recipe and tests move to Appendix G. X5 becomes L0-only. §3.4, §6 and §8 E are updated |
-| User (after review) | "Second person may never join — don't block on it, simply plan for it" | No step, exit criterion or go-live condition depends on them. Policies, group, seats and tailnet are sized to take them later. Onboarding is the guarded runbook procedure §4.9 item 6 (§1, R2.1, R2.2, R3.1, §2.10, C1, C2, C4b, C6, §5.4, §5.6, D15) |
+| User (after review) | "Second person may never join — don't block on it, simply plan for it" | No step, exit criterion or go-live condition depends on them. Policies, group and seats are sized to take them later. Onboarding is the guarded runbook procedure §4.9 item 6 (§1, R2.1, R2.2, R3.1, §2.10, C1, C2, C6, §5.4, §5.6) |
 
 ### G. Deferred: backup phase (designed, not scheduled)
 The user deferred backups after review (2026-11-17): "Actually, let's defer backups". YouTrack's built-in daily archive (R7.1) stays in scope. Everything below is kept as designed at revision 2, so a later backup phase can pick it up as a plan of its own. None of it is a go-live condition.

@@ -23,11 +23,11 @@ Planning finished 2026-11-17 on branch `youtrack-eval`, using the Prompt-Driven 
   - A Proxmox VM firewall admits `:8080` only from CT 111. VM 112 can reach the internet but **no LAN host** apart from router DNS.
 - **Exposure:** never public.
   - Browsers come in through the Cloudflare tunnel + Access, which is enforced again at `cloudflared` (Protect with Access), so a deleted app fails closed.
-  - Phones and Claude Code come in through Tailscale (a second person, if they ever join, is limited to `.111:443`).
+  - Phones come in off-LAN through the Cloudflare tunnel + Access (the app's OIDC browser flow, measured in D6). Claude Code runs from a LAN machine that carries the hosts entry `192.168.1.111 youtrack.yoonnation.com`. There is no tailnet path (DEC-004).
   - GitLab.com webhooks get a single Service Auth path.
 - **Identity:** Cloudflare Access is YouTrack's OIDC identity provider. The humans have no usable Hub password. Break-glass is a non-default admin login with TOTP.
 - **Work model:** HOMELAB and LUMO (Default template + an Epics board each). LUMO ↔ `lumologic/lumologic` (links + attach-only VCS, commits and MRs). HOMELAB has no VCS link, because its repo is on GitHub.
-- **Agents:** one `agent` bot (1 seat) with a no-delete role assigned directly on the projects (not via team membership), and a token per client from a secret store, over `/mcp` from the tailnet.
+- **Agents:** one `agent` bot (1 seat) with a no-delete role assigned directly on the projects (not via team membership), and a token per client from a secret store, over `/mcp` from a LAN machine (no `/mcp` Access app, R2.4).
 - **Operations:**
   - **Backups: deferred.** Only YouTrack's built-in daily archive runs (7 kept on VM 112's own disk). The vzdump to `/tank`, backup alerting and the restore drill are designed in Appendix G for a later phase. Go-live doesn't wait for them, and running live without an off-VM copy is an accepted risk.
   - **Monitoring:** Uptime-Kuma checks liveness (`:8080`) and that Access is still in front (Access-guard).

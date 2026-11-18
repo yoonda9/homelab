@@ -213,12 +213,12 @@ Mutation proof on removed lines.
 **Integration.** Uses Step 3's route and its `youtrack-web` twin (the tunnel enters on `:80`).
 
 **Demo.**
-- **Off-tailnet, off-LAN:** `curl -sI https://youtrack.yoonnation.com` → a redirect to Access. The browser goes Google + MFA, then a near-silent OIDC login.
-- **The operator on LAN and tailnet:** OIDC works.
+- **Off-LAN:** `curl -sI https://youtrack.yoonnation.com` → a redirect to Access. The browser goes Google + MFA, then a near-silent OIDC login.
+- **The operator on the LAN (hosts entry):** OIDC works.
 - **Fail-closed drill:** temporarily disable the youtrack Access app's policy → the tunnel answers **403** at cloudflared and the Access-guard monitor goes **red**. Restore it → green.
 - **Liveness:** `docker stop -t 60 youtrack` → the liveness monitor goes red. `just play-youtrack` → it's started again → green.
 - **Break-glass:** with the Cloudflare team domain blocked in a hosts file, the admin + TOTP login works.
-- **The operator's phone:** the YouTrack app over Tailscale logs in (§8 D6).
+- **The operator's phone:** the YouTrack app, off-LAN through Access, logs in (§8 D6).
 - **Measure:** OIDC→account linking by email, `email_verified` (§8 D2); throttling scope (§8 D12).
 
 ---
@@ -249,7 +249,7 @@ Mutation proof on removed lines.
 
 Plus `test_justfile_shape.py` (the recipe, `*ARGS`, the `venv-sync` dependency) and a repo grep guard: no `YOUTRACK_ADMIN_TOKEN` value committed anywhere. Mutation proof: make the script POST unconditionally → the second-run test reds; add `agents` to the team list → reds.
 
-**Integration.** Reads the same group-vars file Ansible loads for `youtrack`. Runs over the tailnet against Step 3's hostname.
+**Integration.** Reads the same group-vars file Ansible loads for `youtrack`. Runs over the LAN (hosts entry) against Step 3's hostname.
 
 **Demo.**
 - `just yt-bootstrap --dry-run` lists the plan (this doesn't need the gate).
@@ -269,7 +269,7 @@ Plus `test_justfile_shape.py` (the recipe, `*ARGS`, the `venv-sync` dependency) 
 
 ## Step 6: ⛔ Agent tokens and Claude Code over MCP (R5.3, R5.4; C7; X3)
 
-**Objective.** An agent on a tailnet laptop works in HOMELAB and LUMO through `/mcp` as `agent`, and can't delete.
+**Objective.** An agent on a LAN laptop (hosts entry) works in HOMELAB and LUMO through `/mcp` as `agent`, and can't delete.
 
 **Guidance.**
 - **⛔ C7:** mint a named token for `agent` straight into the laptop's secret store.
@@ -283,7 +283,7 @@ Plus `test_justfile_shape.py` (the recipe, `*ARGS`, the `venv-sync` dependency) 
 
 Mutation proof: a planted `perm:abc` → red.
 
-**Integration.** Uses Step 5's `agent` user and roles, and Step 3's route over the tailnet.
+**Integration.** Uses Step 5's `agent` user and roles, and Step 3's route over the LAN.
 
 **Demo.**
 - In Claude Code:
@@ -353,7 +353,7 @@ Mutation proof on removed lines.
 
 ## Step 9: Runbook completion, measurements, exit review (X1–X7)
 
-**Objective.** Every exit criterion is shown to hold (operator only), every §8 D item (except D15) is measured and written back, the second person's onboarding is ready to run whenever they join, and the go-live decision can be made.
+**Objective.** Every exit criterion is shown to hold (operator only), every §8 D item is measured and written back, the second person's onboarding is ready to run whenever they join, and the go-live decision can be made.
 
 **Guidance.**
 - **Runbook:** complete every §4.9 section, including:
@@ -366,7 +366,7 @@ Mutation proof on removed lines.
   - **D13:** whether YouTrack calls its own base URL.
   - **D14:** the WAN-IP hairpin from VM 112 (close it the way VM 120's Step 11 does) and `curl -6` from off-LAN.
 
-  Write every result into the matching `research/*.md` and update the design's Appendix D. D15 (the tailnet ACL) is measured only as part of the second person's onboarding.
+  Write every result into the matching `research/*.md` and update the design's Appendix D.
 - **Second person:** write the runbook's "Add the second person" procedure (design §4.9 item 6) and pin it with the guard. **Don't run it as part of this step.** It runs (the Access/OIDC policy emails, their account, an operator-run bootstrap) if and when they join, before or after go-live. Nothing in the exit review waits on it.
 - **Gate list:** edit this plan's "Operator gates" section and the runbook to say that `play-youtrack` is ⛔ after go-live.
 
