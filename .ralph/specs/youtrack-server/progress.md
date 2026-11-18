@@ -221,3 +221,11 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed, design-rev-no-tailnet-path)
 - DONE: design-rev-no-tailnet-path (task-1794965378-01d5), commit 2dfc8ed: DEC-004 applied to design R2.2/C4a/C4b/diagram/4.9, plan Step 3/X1, runbook; guard pins flipped to absent (not deleted); runbook shape 11/11, 3 mutants red. Task closed.
 - Remaining: dec004-residual-tailnet-claims (task-1794965518-612f, P3, ready: X2/X3/R5.4/Steps 4-6, design 306/401/604/611/668, summary.md); gate 1286 (operator); 48d2 blocked by 1286. Advancing for the queue master.
+
+## Queue master note (queue.advance after design-rev-no-tailnet-path 01d5)
+- Step 4 code row 01d5 is closed. Ready set: dec004-residual-tailnet-claims (task-1794965518-612f, P3). Gate 1286 stays open and operator-only; 48d2 is blocked by 1286.
+- Published tasks.ready for task-1794965518-612f. It shows under plain `ralph tools task ready`.
+
+## Finalizer note (review.passed, dec004-residual-tailnet-claims)
+- DONE: dec004-residual-tailnet-claims (task-1794965518-612f), commit fb15e13: docs-only rewordings under DEC-004/R2.4; DEC-005 filed (phone-via-Access unmeasured, D6); runbook shape 11 passed, no test lines touched. Task closed.
+- Remaining: gate 1286 (operator); 48d2 blocked by 1286. Unstarted: Step 5 REST bootstrap code rows, then deploy-independent rows of Steps 6-7, 9. Advancing for the queue master.
