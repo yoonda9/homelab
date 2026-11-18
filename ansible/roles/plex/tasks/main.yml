@@ -47,10 +47,30 @@
     # task below).
     update_cache: true
 
-- name: Add the Plex apt GPG key
+# Plex's apt repo moved to repo.plex.tv under a new key. The old
+# downloads.plex.tv/repo/deb answers 404 (measured 2026-11-18), and its key
+# (PlexSign.key) bound its uid and subkey with SHA1, which trixie's sqv policy
+# rejects, so this source used to need trusted:true. PlexSign.v2.key is Ed25519
+# (6EFF EB47 8A65 59D7 5C7C  4FE7 06C5 2179 0B9C FFDE) with SHA-256 bindings, and
+# the repo.plex.tv InRelease verifies against it ("Good signature", 2026-11-18).
+# The source is fully verified now: no trusted. Guarded by
+# scripts/test_ansible_layout_shape.py::test_plex_repo_fully_verified.
+- name: Remove superseded Plex apt sources and keys
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    # Hand-added on CT 110 (2026-09-07) when the old repo died: the same
+    # repo.plex.tv repo under another Signed-By path. The source below replaces it.
+    - /etc/apt/sources.list.d/plex.list
+    - /etc/apt/keyrings/plexmediaserver.v2.gpg
+    # The SHA1-bound v1 key; nothing references it once the source below is written.
+    - /etc/apt/keyrings/plex.asc
+
+- name: Add the Plex apt signing key
   ansible.builtin.get_url:
-    url: https://downloads.plex.tv/plex-keys/PlexSign.key
-    dest: /etc/apt/keyrings/plex.asc
+    url: https://downloads.plex.tv/plex-keys/PlexSign.v2.key
+    dest: /etc/apt/keyrings/plexmediaserver.v2.asc
     owner: root
     group: root
     mode: "0644"
@@ -59,22 +79,11 @@
   ansible.builtin.deb822_repository:
     name: plexmediaserver
     types: deb
-    uris: https://downloads.plex.tv/repo/deb
+    uris: https://repo.plex.tv/deb
     suites: public
     components: main
     architectures: amd64
-    signed_by: /etc/apt/keyrings/plex.asc
-    # trusted:true is REQUIRED only for THIS source. Plex's signing key
-    # (PlexSign.key, CD66 5CBA … 3ADC A79D) self-signs its uid (0x13
-    # PositiveCertification) and subkey-binding (0x18) with SHA1. Debian trixie
-    # verifies repo InRelease files with sqv (Sequoia), whose default crypto
-    # policy rejects SHA1 self/binding signatures since 2026-02-01 -> the key is
-    # "not bound" -> the Plex InRelease counts as unsigned -> apt refuses the
-    # repo and the install below fails. We cannot re-sign the key (no Plex
-    # private key), so scope an unconditional trust to this one source. The
-    # Debian non-free source above keeps full sqv verification (signed_by, no
-    # trusted) — the relax is Plex-only.
-    trusted: true
+    signed_by: /etc/apt/keyrings/plexmediaserver.v2.asc
     state: present
     enabled: true
 

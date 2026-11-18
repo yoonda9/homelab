@@ -276,88 +276,189 @@ def test_plex_ihd_install_refreshes_after_repo() -> bool:
     return ok
 
 
-def test_plex_repo_trusted_scoped_to_plex() -> bool:
-    """The Plex deb822 source must carry trusted:true; Debian non-free must not.
+def _plex_task_block(body: str, name: str) -> str:
+    """One `- name:` task block of a flat tasks file, up to the next task."""
+    m = re.search(
+        r'(?ms)^-\s+name:\s*' + re.escape(name) + r'\b.*?(?=^-\s+name:|\Z)',
+        body,
+    )
+    return m.group(0) if m else ""
 
-    Root cause of the "Plex InRelease is not signed" failure: Plex's signing key
-    self-signs its uid (0x13) + subkey-binding (0x18) with SHA1, which Debian
-    trixie's sqv crypto policy rejects since 2026-02-01, so the Plex InRelease
-    counts as unsigned and apt refuses the repo. The fix scopes an unconditional
-    trust (trusted:true) to ONLY the Plex deb822_repository task; the Debian
-    non-free source keeps full signature verification.
 
-    Slices each deb822 task by its `- name:` block so a trusted:true on the wrong
-    source (or a global relax) cannot satisfy this check.
+def _uncommented(text: str) -> str:
+    """Drop full-line YAML comments so prose cannot satisfy or trip a key check."""
+    return "\n".join(ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
+
+
+def test_plex_repo_fully_verified() -> bool:
+    """The Plex apt source is repo.plex.tv under PlexSign.v2.key, fully verified.
+
+    Flipped 2026-11-18 from `test_plex_repo_trusted_scoped_to_plex`, which REQUIRED
+    trusted:true on the Plex source: the v1 PlexSign.key bound its uid/subkey with
+    SHA1, which trixie's sqv rejects, and downloads.plex.tv/repo/deb now answers
+    404. PlexSign.v2.key (Ed25519, SHA-256 bindings) verifies the repo.plex.tv
+    InRelease, so no source in the role may carry `trusted` at all.
+
+    Arms: the repo task names repo.plex.tv; its signed_by equals the dest the key
+    task writes; that key task fetches PlexSign.v2.key; no task line names the
+    retired downloads.plex.tv/repo URI; no `trusted:` key anywhere in the role;
+    the Debian non-free source keeps its signed_by; and the superseded-sources
+    cleanup (removing the hand-added plex.list) comes BEFORE the repo task, so
+    the two never sit side by side for an apt update.
     """
     if not PLEX_TASKS.is_file():
-        print("FAIL: plex repo trusted scoped to plex (tasks/main.yml missing)")
+        print("FAIL: plex repo fully verified (tasks/main.yml missing)")
         return False
     body = PLEX_TASKS.read_text()
+    code = _uncommented(body)
 
-    def _block(name: str) -> str:
-        m = re.search(
-            r'(?ms)^-\s+name:\s*' + re.escape(name) + r'\b.*?(?=^-\s+name:|\Z)',
-            body,
-        )
-        return m.group(0) if m else ""
+    repo = _uncommented(_plex_task_block(body, "Add the Plex apt repository"))
+    key = _uncommented(_plex_task_block(body, "Add the Plex apt signing key"))
+    debian = _uncommented(_plex_task_block(body, "Enable the Debian non-free components"))
+    cleanup = _uncommented(_plex_task_block(body, "Remove superseded Plex apt sources and keys"))
 
-    plex_repo = _block("Add the Plex apt repository")
-    debian_repo = _block("Enable the Debian non-free components")
-    trusted_re = re.compile(r'(?m)^\s*trusted\s*:\s*(?:true|yes)\b')
+    uri_ok = re.search(r'(?m)^\s*uris:\s*https://repo\.plex\.tv/deb/?\s*$', repo) is not None
+    key_url_ok = re.search(
+        r'(?m)^\s*url:\s*https://downloads\.plex\.tv/plex-keys/PlexSign\.v2\.key\s*$', key
+    ) is not None
+    dest = re.search(r'(?m)^\s*dest:\s*(\S+)\s*$', key)
+    signed = re.search(r'(?m)^\s*signed_by:\s*(\S+)\s*$', repo)
+    signed_by_key = bool(dest and signed and dest.group(1) == signed.group(1))
+    no_legacy_uri = "downloads.plex.tv/repo" not in code
+    trusted_lines = re.findall(r'(?m)^\s*trusted\s*:.*$', code)
+    debian_signed = re.search(r'(?m)^\s*signed_by:\s*\S+', debian) is not None
+    cleanup_ok = (
+        "/etc/apt/sources.list.d/plex.list" in cleanup
+        and re.search(r'(?m)^\s*state:\s*absent\s*$', cleanup) is not None
+    )
+    cleanup_at = body.find("- name: Remove superseded Plex apt sources and keys")
+    repo_at = body.find("- name: Add the Plex apt repository")
+    order_ok = 0 <= cleanup_at < repo_at
 
-    plex_trusted = bool(plex_repo) and trusted_re.search(plex_repo) is not None
-    debian_not_trusted = bool(debian_repo) and trusted_re.search(debian_repo) is None
-    ok = plex_trusted and debian_not_trusted
+    ok = (uri_ok and key_url_ok and signed_by_key and no_legacy_uri
+          and not trusted_lines and debian_signed and cleanup_ok and order_ok)
     print(
-        f"{'OK' if ok else 'FAIL'}: plex repo trusted scoped to plex "
-        f"(plex_trusted={plex_trusted} debian_non_free_verified={debian_not_trusted})"
+        f"{'OK' if ok else 'FAIL'}: plex repo fully verified (uri_repo_plex_tv={uri_ok} "
+        f"key_v2={key_url_ok} signed_by_is_key_dest={signed_by_key} "
+        f"no_legacy_uri={no_legacy_uri} trusted_lines={trusted_lines} "
+        f"debian_signed={debian_signed} cleanup_plex_list={cleanup_ok} "
+        f"cleanup_before_repo={order_ok})"
     )
     return ok
 
 
-def test_plex_source_trusted_before_baseline_apt() -> bool:
-    """The baseline play must trust a pre-existing Plex apt source in pre_tasks,
-    BEFORE the common role's apt update_cache re-verifies it.
+# CT 110's /etc/apt/sources.list.d/plexmediaserver.sources as the pre-flip role
+# wrote it (read off the host 2026-11-18): the file the baseline pre_task must catch.
+_LEGACY_PLEX_SOURCE = """Architectures: amd64
+Components: main
+Enabled: yes
+X-Repolib-Name: plexmediaserver
+Signed-By: /etc/apt/keyrings/plex.asc
+Suites: public
+Trusted: yes
+Types: deb
+URIs: https://downloads.plex.tv/repo/deb
+"""
+# What the flipped role writes, and a Debian source beside it: the pre_task must
+# leave both alone.
+_LIVE_APT_SOURCES = (
+    """Architectures: amd64
+Components: main
+Enabled: yes
+X-Repolib-Name: plexmediaserver
+Signed-By: /etc/apt/keyrings/plexmediaserver.v2.asc
+Suites: public
+Types: deb
+URIs: https://repo.plex.tv/deb
+""",
+    """Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie trixie-updates
+Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+""",
+)
 
-    Root cause (mem-1782146780-fa20): site.yml PLAY 1 (hosts: all) runs the common
-    role's `apt update_cache` on the plex host first; it re-verifies a pre-existing
-    *untrusted* Plex source (SHA1 PlexSign.key, sqv-rejected) and fails before the
-    plex play (PLAY 3, hosts: plex) can rewrite the source with trusted:true. The
-    plex-role fix is structurally too late. The fix marks the Plex source Trusted
-    in pre_tasks of the baseline play — pre_tasks always run before roles, so the
-    baseline apt update no longer chokes on the stale source. Scoped to the one
-    Plex source (plexmediaserver.sources); Debian sources keep full sqv.
 
-    Slices the FIRST play (hosts: all) so a pre_tasks block in a later play cannot
-    satisfy this check, and requires the Plex source path + a Trusted marker inside
-    that play's pre_tasks.
+def _find_contains_hits(pattern: str, read_whole_file: bool, text: str) -> bool:
+    """ansible.builtin.find's `contains`, as ansible-core 2.21 applies it:
+    re.search over the whole file with read_whole_file, else re.match per line
+    (anchored at column 0)."""
+    prog = re.compile(pattern)
+    if read_whole_file:
+        return prog.search(text) is not None
+    return any(prog.match(line) for line in text.splitlines(keepends=True))
+
+
+def test_legacy_plex_source_removed_before_baseline_apt() -> bool:
+    """The baseline play REMOVES a retired downloads.plex.tv source in pre_tasks,
+    before the common role's apt update_cache, and never marks a source Trusted.
+
+    Flipped 2026-11-18 from `test_plex_source_trusted_before_baseline_apt`, which
+    required a `Trusted: yes` injection there. The ordering hazard is unchanged:
+    PLAY 1 (hosts: all) reaches the plex host before the plex play can rewrite
+    its source. But a source on the retired repo now 404s, so trusting it no
+    longer saves the apt update; it has to go.
+
+    Arms: the first play is hosts: all with pre_tasks ahead of roles; a find over
+    /etc/apt/sources.list.d, scoped to the plex group, whose `contains` CATCHES the
+    real legacy file and SPARES the live sources under find's own matching rules
+    (line mode is re.match: an unanchored-looking pattern silently matches
+    nothing); a `state: absent` task loops that find's registered files; and no
+    non-comment line of site.yml sets `Trusted: yes`.
     """
     site = ANSIBLE / "site.yml"
     if not site.is_file():
-        print("FAIL: plex source trusted before baseline apt (site.yml missing)")
+        print("FAIL: legacy plex source removed before baseline apt (site.yml missing)")
         return False
     body = site.read_text()
 
-    # The first play runs to just before the second top-level `- name:` play.
     plays = re.split(r'(?m)^-\s+name:', body)
-    # plays[0] is the YAML preamble; plays[1] is the first play body.
     first_play = plays[1] if len(plays) > 1 else ""
     is_baseline = "hosts: all" in first_play and re.search(
         r'(?m)^\s*pre_tasks\s*:', first_play
     ) is not None
-
-    pre_tasks = ""
     m = re.search(r'(?ms)^\s*pre_tasks\s*:.*?(?=^\s*roles\s*:|\Z)', first_play)
-    if m:
-        pre_tasks = m.group(0)
-    references_plex_source = "plexmediaserver.sources" in pre_tasks
-    trusts_it = re.search(r'(?mi)Trusted\s*:\s*yes', pre_tasks) is not None
+    pre_tasks = _uncommented(m.group(0)) if m else ""
 
-    ok = is_baseline and references_plex_source and trusts_it
+    # Each pre_task, split at its `- name:` line.
+    tasks = re.split(r'(?m)^(?=\s*-\s+name:)', pre_tasks)
+    find_block = next((t for t in tasks if "ansible.builtin.find:" in t), "")
+    paths_ok = re.search(r'(?m)^\s*paths:\s*/etc/apt/sources\.list\.d\s*$', find_block) is not None
+    scoped = re.search(
+        r"""(?m)^\s*when:\s*["']'plex' in group_names["']\s*$""", find_block
+    ) is not None
+    reg = re.search(r'(?m)^\s*register:\s*(\w+)\s*$', find_block)
+    raw = re.search(
+        r"""(?m)^\s*contains:\s*(?:'((?:[^']|'')*)'|"([^"]*)"|(\S+))\s*$""", find_block
+    )
+    pattern = None
+    if raw:
+        if raw.group(1) is not None:
+            pattern = raw.group(1).replace("''", "'")
+        elif raw.group(2) is not None:
+            pattern = raw.group(2)
+        else:
+            pattern = raw.group(3)
+    whole = re.search(r'(?m)^\s*read_whole_file:\s*(?:true|yes)\s*$', find_block) is not None
+    catches = bool(pattern) and _find_contains_hits(pattern, whole, _LEGACY_PLEX_SOURCE)
+    spares = bool(pattern) and not any(
+        _find_contains_hits(pattern, whole, t) for t in _LIVE_APT_SOURCES
+    )
+    remove_block = next((t for t in tasks if "ansible.builtin.file:" in t), "")
+    removes = bool(reg) and re.search(
+        r'(?m)^\s*state:\s*absent\s*$', remove_block
+    ) is not None and re.search(
+        r'(?m)^\s*loop:\s*"\{\{\s*' + re.escape(reg.group(1)) + r'\.files\b', remove_block
+    ) is not None
+    no_trust = re.search(r'(?mi)^[^#\n]*Trusted\s*:\s*yes', body) is None
+
+    ok = is_baseline and paths_ok and scoped and catches and spares and removes and no_trust
     print(
-        f"{'OK' if ok else 'FAIL'}: plex source trusted before baseline apt "
-        f"(baseline_pre_tasks={is_baseline} references_source={references_plex_source} "
-        f"trusts_it={trusts_it})"
+        f"{'OK' if ok else 'FAIL'}: legacy plex source removed before baseline apt "
+        f"(baseline_pre_tasks={is_baseline} paths={paths_ok} plex_scoped={scoped} "
+        f"pattern={pattern!r} read_whole_file={whole} catches_legacy={catches} "
+        f"spares_live={spares} removes_found={removes} no_trusted_injection={no_trust})"
     )
     return ok
 
@@ -587,8 +688,8 @@ def main() -> int:
         test_plex_vainfo_ihd_gate(),
         test_plex_install_refreshes_after_repo(),
         test_plex_ihd_install_refreshes_after_repo(),
-        test_plex_repo_trusted_scoped_to_plex(),
-        test_plex_source_trusted_before_baseline_apt(),
+        test_plex_repo_fully_verified(),
+        test_legacy_plex_source_removed_before_baseline_apt(),
         test_plex_render_video_groups_non_unique(),
         test_site_applies_plex_play(),
         test_gen_inventory_renders_plex_group(),
