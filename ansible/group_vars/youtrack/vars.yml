@@ -1,0 +1,29 @@
+---
+# REST bootstrap declaration for the youtrack group (design §5.4), read by
+# scripts/youtrack_bootstrap.py. One space after each colon (yaml[colons]).
+#
+# humans.members is match-only: the script never creates a human, and a login
+# that does not exist in YouTrack is a drift row (exit 2). It must equal the
+# login of the operator account made in C6; append the second person's login
+# here if they join. `agents` is never added to a project team.
+youtrack_bootstrap:
+  backup: { cron: "0 0 2 * * ?", keep: 7, format: TAR_GZ }
+  groups:
+    humans: { members: [david] }
+    agents: { members: [agent] }
+  roles:
+    Agent:
+      base: Contributor
+      remove: [Delete Issue, Delete Attachment, Delete Issue Comment]
+      assert_absent: [Apply Commands Silently]
+      add: [Update Article]
+    Agent Directory:
+      permissions: [Read User Basic]
+  users:
+    agent: { full_name: "Agent (bot)" }
+  projects:
+    HOMELAB: { name: Homelab, team: [humans], epics_board: true }
+    LUMO: { name: Lumologic, team: [humans], epics_board: true }
+  assignments:
+    - { role: Agent, group: agents, projects: [HOMELAB, LUMO] }
+    - { role: Agent Directory, group: agents, global: true }
