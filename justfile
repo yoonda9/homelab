@@ -39,10 +39,11 @@ play:
     ansible-playbook site.yml
 
 # Play only the gitlab_runner inventory group (VM 120); CT 110 / CT 111 are not
-# touched. Run `just gen-inventory` first so the group is current.
+# touched. Extra ansible-playbook args pass through (e.g. `just play-runner --check --diff`).
+# Run `just gen-inventory` first so the group is current.
 [working-directory: 'ansible']
-play-runner:
-    ansible-playbook site.yml --limit gitlab_runner
+play-runner *ARGS:
+    ansible-playbook site.yml --limit gitlab_runner {{ ARGS }}
 
 # Play only the youtrack inventory group (VM 112); every other host is untouched.
 # Extra ansible-playbook args pass through (e.g. `just play-youtrack --check`,

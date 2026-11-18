@@ -151,6 +151,11 @@ def test_common_lists_ubuntu() -> bool:
 def test_install_yml() -> bool:
     t = _read("tasks/install.yml")
     key = re.search(r"get_url:\n(?:\s+\S.*\n)*?\s+url:\s*https://packages\.gitlab\.com/gpgkey/gpg\.key\n(?:\s+\S.*\n)*?\s+dest:\s*/etc/apt/keyrings/gitlab-runner\.asc", t)
+    # --check idempotence: stat the key, fetch only when absent (no changed=1 on a converged host)
+    guard = (
+        bool(re.search(r"ansible\.builtin\.stat:\n\s+path:\s*/etc/apt/keyrings/gitlab-runner\.asc\n\s+register:\s*(\w+)", t))
+        and bool(re.search(r"get_url:\n(?:\s+\S.*\n)*?\s+when:\s*not\s+\w+\.stat\.exists\s*\n", t))
+    )
     repo = re.search(r"deb822_repository:\n((?:\s+\S.*\n?)*)", t)
     r = repo.group(1) if repo else ""
     repo_ok = (
@@ -163,7 +168,7 @@ def test_install_yml() -> bool:
     p = pkgs.group(1) if pkgs else ""
     pkgs_ok = "gitlab-runner\n" in p and "gitlab-runner-helper-images" in p and "update_cache: true" in p
     env_ok = bool(re.search(r"environment:\n\s+NO_DOCKER_PRUNE:\s*[\"']?1[\"']?\s*$", t, re.M))
-    return _report(bool(key) and repo_ok and pkgs_ok and env_ok, "install.yml: GitLab key + deb822 source (release suite), both packages with NO_DOCKER_PRUNE=1")
+    return _report(bool(key) and guard and repo_ok and pkgs_ok and env_ok, "install.yml: GitLab key + deb822 source (release suite), both packages with NO_DOCKER_PRUNE=1")
 
 
 def test_main_imports_install_after_docker() -> bool:

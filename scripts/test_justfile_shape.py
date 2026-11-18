@@ -360,10 +360,12 @@ def test_play_runner_limits_to_gitlab_runner() -> bool:
     text = _justfile_text()
     body = _recipe_body("play-runner", text)
     wd = re.search(
-        r"^\[working-directory:\s*'ansible'\]\s*\n\s*play-runner\b", text, re.MULTILINE
+        r"^\[working-directory:\s*'ansible'\]\s*\n\s*play-runner\s+\*ARGS\s*:", text, re.MULTILINE
     )
     limited = re.search(
-        r"ansible-playbook\s+site\.yml\b[^\n]*--limit(?:\s+|=)gitlab_runner(?![\w-])", body
+        r"ansible-playbook\s+site\.yml\b[^\n]*--limit(?:\s+|=)gitlab_runner(?![\w-])"
+        r"[^\n]*\{\{\s*ARGS\s*\}\}",
+        body,
     )
     ok = bool(body) and wd is not None and limited is not None
     print(

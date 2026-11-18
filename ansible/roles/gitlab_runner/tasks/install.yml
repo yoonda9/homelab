@@ -1,6 +1,15 @@
 ---
 # gitlab-runner from GitLab's official apt repo (R10). Same get_url + deb822
 # pattern as the plex role; no curl-pipe-bash installer script.
+# get_url without a checksum reports changed under --check even when dest exists
+# (it cannot prove the remote bytes match), which made a converged VM 120 dry-run
+# show changed=1. Fetch only when the key is absent; a rotated key means deleting
+# the file and replaying.
+- name: Check for the GitLab apt GPG key
+  ansible.builtin.stat:
+    path: /etc/apt/keyrings/gitlab-runner.asc
+  register: gitlab_runner_apt_key
+
 - name: Add the GitLab apt GPG key
   ansible.builtin.get_url:
     url: https://packages.gitlab.com/gpgkey/gpg.key
@@ -8,6 +17,7 @@
     owner: root
     group: root
     mode: "0644"
+  when: not gitlab_runner_apt_key.stat.exists
 
 - name: Add the gitlab-runner apt repository
   ansible.builtin.deb822_repository:
