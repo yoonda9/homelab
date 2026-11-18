@@ -9845,6 +9845,29 @@ def test_web_twins_double_their_websecure_sibling() -> bool:
     return ok
 
 
+def test_traefik_trusts_no_forwarded_headers() -> bool:
+    """traefik.yml.j2 sets no forwardedHeaders / trustedIPs on any entrypoint.
+
+    YouTrack trusts X-Forwarded-Host (measured), so Traefik must keep its default
+    of OVERWRITING client-supplied X-Forwarded-* on every entrypoint. Any
+    `forwardedHeaders:` block (`insecure: true` or `trustedIPs:`) makes Traefik
+    pass a client's spoofed header through to the backend. Read from the
+    comment-stripped entryPoints block, so the template's own prose cannot red
+    a correct tree nor a mention satisfy it.
+    """
+    static = _strip_comments(_read(STATIC))
+    m = re.search(r'(?ms)^entryPoints:\s*$\n(.*?)(?=^\S|\Z)', static)
+    block = m.group(1) if m else None
+    names = re.findall(r'(?m)^\s{2}([A-Za-z0-9_-]+):\s*$', block or "")
+    bad = re.findall(r'(?i)\b(forwardedHeaders|trustedIPs)\b', block or "")
+    ok = block is not None and len(names) >= 3 and not bad
+    print(
+        f"{'OK' if ok else 'FAIL'}: no forwardedHeaders/trustedIPs on any entrypoint "
+        f"(entrypoints={names}, found={bad})"
+    )
+    return ok
+
+
 def test_youtrack_route_shape() -> bool:
     """YouTrack's file-provider route: own headers, never security-headers.
 
@@ -10224,6 +10247,7 @@ def main() -> int:
         test_tunnel_web_routers_present(),
         test_web_twins_double_their_websecure_sibling(),
         test_youtrack_route_shape(),
+        test_traefik_trusts_no_forwarded_headers(),
         test_templates_render_line_for_line(),
         test_no_undeclared_conditional_region(),
         test_every_compose_service_bounds_its_logs(),
