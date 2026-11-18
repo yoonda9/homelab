@@ -1,17 +1,18 @@
 # Progress: YouTrack Server on VM 112
 
 ## Current Step
-Step 3 — ⛔ Traefik route, split DNS, wizard (X1): wave materialized 2026-11-18 by the strategist on the operator's restart (`build.start`, loop `primary-20261118-005756`). Its only row is the operator gate `gate-ct111-route-dns-wizard` (see Active Wave), which carries the Step 3 code (docker_host default + dynamic.yml.j2 + `internal_services` + the traefik guard extension) in its own commit per "no deploy leakage". It is blocked by the Step 2 follow-ups so `configure.yml` is final before the wizard runs (DEC-001 in `.ralph/agent/decisions.md`).
-Deploy-independent rows run first, in this order: configure-single-call (`task-1794963059-f986`, routed 2026-11-18) → jvm-option-removal (`task-1794963059-59ac`) → runner-check-baseline (`task-1794961839-8d03`, P4, Step 8 prerequisite; unblocked since 824d closed).
-Loop-scoping note: those three rows carry `loop_id primary-20261117-223120`, so a bare `ralph tools task ready` prints "No ready tasks" in this loop. Use `ralph tools task ready --all`; `task show`/`task start <id>` are not scoped. `task ensure` on the same key reuses the row without re-scoping it (checked 2026-11-18).
-Steps 1 and 2: DONE 2026-11-18 (see Completed Steps).
+Step 4 — ⛔ Off-LAN access and identity (C1, C2, C6, C10): wave materialized 2026-11-18 by the strategist on the operator's `ralph run --continue` (`build.start`, loop `primary-20261118-011451`; DEC-002: resume = build, gate 1286 stays open and operator-only). Rows: `runbook-identity-breakglass` (`task-1794964713-067b`, P3, ready, routed first) and the operator gate `gate-cloudflare-oidc-monitors` (`task-1794964713-48d2`, P4, blocked by 067b and by gate 1286). Step 3's live half (gate `task-1794963788-1286`) runs in parallel under the operator; its code half (e62ba7c) is reviewed and done.
+Ready order after 067b: runner-check-baseline (`task-1794961839-8d03`, P4, Step 8 prerequisite, released by DEC-002), then Step 5's deploy-independent rows (queue master cuts them from plan.md when 067b closes).
+Loop-scoping note: 8d03 and 1286 carry earlier loop ids, so a bare `ralph tools task ready` shows only this loop's rows; use `ralph tools task ready --all` (`task show`/`task start <id>` are not scoped).
+Steps 1 and 2: DONE 2026-11-18 (see Completed Steps). Step 3: code half done, live half open (1286).
 
 ## Active Wave
-- Step 2 follow-ups (filed from gate 824d's measurements): `configure-single-call` (`task-1794963059-f986`, ready, routed 2026-11-18) → `jvm-option-removal` (`task-1794963059-59ac`, blocked by f986).
-- Step 8 prerequisite (filed from gate fcc7's waiver): `runner-check-baseline` (`task-1794961839-8d03`, P4, ready; code-only, VM 120 is untouched until the operator's next `play-runner`).
-- Step 3 gate row: `gate-ct111-route-dns-wizard` (`task-1794963788-1286`, P4, ⛔ operator; blocked by 59ac). Code lands in the gate row's commit, never earlier: `docker_host_youtrack_url`, dynamic.yml.j2 `youtrack-headers` / `youtrack` / `youtrack-web` / service, `internal_services += youtrack`, the `test_traefik_config_shape.py` extension; then `ansible-playbook site.yml --limit docker_host`, C4a, C5; record D4/D7/D8 under Verification Notes.
+- Step 4 code row: `runbook-identity-breakglass` (`task-1794964713-067b`, P3, ready, routed 2026-11-18). First install gains the route/C4a/C5 sub-steps and a `### Identity` subsection (C1 order with Protect-with-Access last, C2 + R3.2 fallback, C6, C10); Break-glass filled (hosts entry `192.168.1.111 youtrack.yoonnation.com`, admin + TOTP); Troubleshooting gains the Access-guard-red entry; guard rows pin hosts-entry line, admin + TOTP, Protect-with-Access ordering, R3.2 reference, Access-guard meaning; four mutants.
+- Step 4 gate row: `gate-cloudflare-oidc-monitors` (`task-1794964713-48d2`, P4, ⛔ operator; blocked by 067b and 1286). C1 → C2 → C6 → C10, fail-closed and liveness drills, break-glass, phone; measure D2/D6/D12 under Verification Notes.
+- Step 3 gate row: `gate-ct111-route-dns-wizard` (`task-1794963788-1286`, P4, ⛔ operator; ready, code half e62ba7c done). Live half: `ansible-playbook site.yml --limit docker_host`, C4a, C5; record D4/D7/D8 under Verification Notes. The loop does not run or close it.
+- Step 8 prerequisite: `runner-check-baseline` (`task-1794961839-8d03`, P4, ready; released by DEC-002; code-only, VM 120 untouched until the operator's next `play-runner`).
 - Closed gates: Step 1 `task-1794955204-fcc7`, Step 2 `task-1794957751-824d` (results under Verification Notes).
-- Step 2 code wave (all closed 2026-11-17/18): 0b6c, 5b46, 81c5, 6f79, 5002, 65e2, 73f3; see Completed Steps.
+- Step 2 wave (all closed 2026-11-17/18): 0b6c, 5b46, 81c5, 6f79, 5002, 65e2, 73f3, f986, 59ac; see Completed Steps.
 - Step 1 wave details: see `plan.md` Step 1 table and `ralph tools task list`.
 
 ## Verification Notes
@@ -177,3 +178,15 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 - Blocked on the operator: play-traefik/docker_host on CT 111 (live route), split DNS (C4a), first-run wizard through the hostname (C5), D4/D7/D8 measurements. Not run by the loop; no live host touched.
 - Held per plan "Proof first": runner-check-baseline (task-1794961839-8d03, Step 8 prereq) and Steps 4-9 until Step 3's live check passes.
 - Resume: operator runs the 1286 gate and closes it (results under Verification Notes), then `ralph run --continue`; plan Step 4.
+
+## Operator note (2026-11-18T01:14Z, correction to the park above; gate 1286 stays OPEN)
+- The park above misquotes Proof first. The plan's wording (implementation/plan.md, Gates, "Proof first"): no role code for Step 3 or later lands until Step 2's container has passed its live check. Step 2's live check is gate 824d, CLOSED by the operator. The hold is met; it never waited on Step 3's live check.
+- The same Gates section says the loop parks only when the WHOLE ready set is gated. It is not: Step 4's runbook-identity-breakglass is deploy-independent (this plan's Step 3 entry says it "may be cut while the gate is open"), and runner-check-baseline (task-1794961839-8d03) was held only behind the Step 2 gate.
+- The operator runs gate 1286 (task-1794963788-1286) in parallel. It stays OPEN and operator-only: do not run its live half, do not close it, do not re-file it. Its results (C4a, C5, D4/D7/D8) land under Verification Notes when the operator closes it.
+- Resume (ralph run --continue with gate 1286 still open) = BUILD, not a park (DEC-002). Cut Step 4's runbook-identity-breakglass as the next row; 8d03 is released and ready. Deploy-independent code/guard/runbook rows of Steps 5-7 may follow under the plan's rule that a gate row does not block the next step's deploy-independent code rows.
+- Still held, unchanged: every live half (Step 4 gate-cloudflare-oidc-monitors, Step 5 gate-bootstrap-run and every non-dry-run yt-bootstrap, Steps 6-7 gates), and Step 8's gitlab_runner adoption, whose code lands only with its gate.
+
+## Strategist note (build.start on --continue, 2026-11-18T01:2xZ; Step 4 wave cut)
+- Verified nothing moved since the park: HEAD e758ee7, f986/59ac closed, 1286 open and ready under --all, 8d03 ready, no in-progress rows; the only uncommitted change was the operator's note above (committed with this one).
+- Filed `runbook-identity-breakglass` (task-1794964713-067b, P3) and `gate-cloudflare-oidc-monitors` (task-1794964713-48d2, P4, blocked by 067b + 1286). Published tasks.ready for 067b. 8d03 follows; 1286 is untouched.
+
