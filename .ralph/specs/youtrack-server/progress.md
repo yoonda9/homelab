@@ -437,3 +437,7 @@ Guard flipped first (red 3 tests), runbook/design/plan/summary reworded, guard 1
 - M3 reinsert "random discarded password" in Identity C6 item: FAIL first install (missing 'Identity C6 item has no discarded password')
 - M4 second-person step 3 away from "random discarded password": FAIL Add the second person (step order arm)
 just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (logs/plex-latency.jsonl is gitignored and absent in this worktree; unrelated).
+
+## Finalizer note (2026-11-18): a713 closed
+- dec008-single-account reviewed and passed; task a713 closed. Remaining open rows are all operator gates: 48d2 (Cloudflare Access/OIDC), bcf4 (X5 first 02:00 archive), 1484 (tsnet, operator-deferred), c3f3 (Step 8 VM 120 vm_harden adoption). Nothing deploy-independent is ready.
+- Resume: `ralph run --continue` after the operator closes or green-lights a gate.
