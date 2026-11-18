@@ -52,7 +52,7 @@ Operator-run, in this order:
    recovery codes go to the vault); guest off; statistics off; Free Plan
    before any user exists; enrol TOTP. Then check that *Update Info* shows the
    update check on and that JetBrains AI is off.
-8. Identity (next subsection), then the REST bootstrap (not yet written, Step 5).
+8. Identity (next subsection), then the REST bootstrap (the Bootstrap subsection below).
 
 ### Identity
 
@@ -82,6 +82,45 @@ exist yet cannot protect anything, and a tunnel route without it is open.
    `http://192.168.1.112:8080/` and the Access-guard monitor on
    `https://youtrack.yoonnation.com/` (expects a 30x to `cloudflareaccess.com`,
    redirects not followed).
+
+### Bootstrap
+
+Operator-run: a non-dry run needs an admin token, so no loop or agent runs it.
+It converges the in-app baseline from `ansible/group_vars/youtrack/vars.yml`
+(`youtrack_bootstrap:`): the daily backup schedule, the `humans` and `agents`
+groups, roles, the `agent` user, the HOMELAB and LUMO projects and the Epics
+boards. It only reads and creates/updates; it never deletes, never creates a
+human account (a missing login is a drift row, exit 2) and never prints the
+`agent` password.
+
+1. Preview, from any machine (GET only, no token needed beyond the prompt):
+
+   ```
+   just yt-bootstrap --dry-run
+   ```
+
+2. Mint a session token: in YouTrack, *Profile -> Account Security -> New
+   token* (scope YouTrack, name it `bootstrap-session`), signed in as the admin
+   from C5. Copy it once.
+3. Run it with the token in that one command's environment (or leave it unset
+   and paste it at the hidden prompt). Empty and `CHANGEME` are refused before
+   any request:
+
+   ```
+   YOUTRACK_ADMIN_TOKEN=<paste the session token> just yt-bootstrap
+   ```
+
+   Exit 0 means converged; exit 2 means drift the script refuses to fix (read
+   the table). The second run changes nothing: run it again and expect 0
+   writes.
+4. Delete the token straight away: *Account Security*, revoke `bootstrap-session`,
+   and clear your shell history line. The token is never stored on disk or in
+   the repo, and it is never put in `mise.local.toml`, because mise would export
+   it into every shell in the worktree.
+5. Check in the UI: HOMELAB and LUMO exist and the Type list includes Epic;
+   `agents` holds `agent` and is in neither project team; the backup schedule
+   reads `0 0 2 * * ?`, keep 7, TAR_GZ. Then set "2FA Required" on `agents`
+   (deferred from the Identity step).
 
 ## Upgrade
 

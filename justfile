@@ -52,6 +52,11 @@ play-runner *ARGS:
 play-youtrack *ARGS:
     ansible-playbook site.yml --limit youtrack {{ ARGS }}
 
+# Converge YouTrack's in-app baseline over REST. `--dry-run` is safe anywhere;
+# a non-dry run is operator-only (needs YOUTRACK_ADMIN_TOKEN for that one command).
+yt-bootstrap *ARGS: venv-sync
+    python scripts/youtrack_bootstrap.py {{ ARGS }}
+
 # acme_ca_server (group_vars/all/vars.yml) is ALREADY LE prod, so an ordinary
 # `just play` renders the prod CA — but acme.json is keyed by resolver name
 # (le-dns-cf), so if the store still holds an older (e.g. staging) cert Traefik

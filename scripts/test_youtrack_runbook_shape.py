@@ -164,6 +164,31 @@ def test_access_guard_troubleshooting() -> bool:
     return _report(not bad, f"troubleshooting explains the Access-guard red (missing: {bad})")
 
 
+def test_bootstrap_body() -> bool:
+    """Step 5: mint a session token -> run yt-bootstrap -> delete the token."""
+    s = _sub(_section(_body(), "First install"), "Bootstrap")
+    low = s.lower()
+    checks = {
+        "subsection exists": bool(s.strip()),
+        "dry run first": "just yt-bootstrap --dry-run" in s,
+        "real run recipe": re.search(r"^\s*\S.* just yt-bootstrap\s*$", s, re.M) is not None,
+        "token via this command's environment": "YOUTRACK_ADMIN_TOKEN" in s and "hidden prompt" in low,
+        "mints a session token": "session token" in low and "mint" in low,
+        "deletes the token afterwards": re.search(r"delete (the|that) (session )?token", low) is not None,
+        "second run is a no-op": re.search(r"second run.{0,80}(0 writes|zero writes|changes nothing)", low, re.S) is not None,
+        "token never stored": re.search(r"mise\.local\.toml", s) is not None and "never" in low,
+        "operator-only": "operator" in low,
+        "mint precedes run precedes delete": _ordered(s, ("mint", "just yt-bootstrap\n", "delete the")),
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"bootstrap section covers mint -> run -> delete the token (missing: {bad})")
+
+
+def _ordered(s: str, needles) -> bool:
+    pos = [s.lower().find(n.lower()) for n in needles]
+    return all(p >= 0 for p in pos) and pos == sorted(pos)
+
+
 def test_references_resolve() -> bool:
     """Every `just` recipe and repo path the runbook names exists."""
     body = _body()
@@ -198,6 +223,7 @@ def main() -> int:
         test_identity_ordering(),
         test_break_glass_body(),
         test_access_guard_troubleshooting(),
+        test_bootstrap_body(),
         test_references_resolve(),
     ]
     total, passed = len(results), sum(results)
