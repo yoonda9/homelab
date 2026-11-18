@@ -237,11 +237,59 @@ commits and open pull requests* (outbound only, so it needs no inbound path).
 
 ## Upgrade
 
-Not yet written (Step 2 and Step 9).
+Operator-run. Upgrades are forward-only: the base URL is baked into hooks, OAuth
+and MCP, and the upgrade guard refuses a pin older than the deployed image.
+Rolling back a failed upgrade is a restore (next section), never a downgrade.
+
+1. Take a backup now: trigger one in *Administration > Database Backup* and wait
+   until it finishes. The guard wants the newest archive under 60 minutes old,
+   passing `tar -tzf`, with no partial file beside it.
+2. Copy that archive off the VM by hand (see Restore, by-hand off-VM copy). The
+   backup phase is deferred, so this copy is the only one that survives the VM.
+3. Bump the `youtrack_image` pin (tag and digest together) in
+   `ansible/roles/youtrack/defaults/main.yml`.
+4. Run the play with the explicit flag. Without it, a newer pin is refused:
+
+   ```
+   just play-youtrack -e youtrack_allow_upgrade=true
+   ```
+
+5. Verify: the readiness wait passes, sign in, open HOMELAB and LUMO, and run
+   `just yt-bootstrap --dry-run` (expect no drift). Then `just play-youtrack`
+   again: `changed=0`.
+6. If it breaks, go to Restore and bring the **old** pin back. Do not lower the
+   pin and re-run the play: the guard refuses decreases.
 
 ## Restore
 
-Not yet written (Step 9).
+Restore is wizard-only and is also the rollback for a failed upgrade. It is
+untested until the deferred restore drill, so move things aside and never delete
+first.
+
+**Monthly check.** Alerting is deferred, so once a month open *Administration >
+Database Backup* and confirm the newest archive is under 24 hours old with a
+plausible size; on the VM, `tar -tzf` the newest file in
+`/srv/youtrack/backups/`. If it is missing or failing, check the disk and the
+Quartz cron, and trigger a backup from the UI.
+
+**By-hand off-VM copy.** Before any risky change (an upgrade, a firewall change),
+copy the newest archive to another machine, for example
+`scp user@192.168.1.112:/srv/youtrack/backups/<newest>.tar.gz ~/`. This stands
+in for the deferred off-VM backup.
+
+Procedure:
+
+1. Stop YouTrack: `docker compose stop` in `/srv/youtrack`.
+2. Move `data/` and `conf/` aside (for example to `/srv/youtrack/aside-<date>/`)
+   and remove `/srv/youtrack/.deployed-image`. Do not delete them yet.
+3. Put the archive into `/srv/youtrack/backups/`.
+4. Start the **same or newer** image tag as the archive (for an upgrade
+   rollback, the old pin) and open the wizard on `http://192.168.1.112:8080`
+   from the LAN: choose *Upgrade*, then select the backup.
+5. Run `just play-youtrack`: the configure stamp lived in `conf/`, so the play
+   applies it again.
+6. Verify (sign in, projects present), and only then delete the moved-aside
+   copies.
 
 ## Token rotation
 
@@ -313,8 +361,19 @@ module) is the normal path, and this section is the second one.
 
 ## Firewall rollback
 
-Stop YouTrack first, because stage 0 removes all filtering. Then set
-`youtrack_firewall_stage` to `0` and apply. Rolling forward again is stage 1.
+Use this when a firewall rule locks you out (Traefik answers 502, SSH is
+refused). Stop YouTrack first, because stage 0 removes all filtering and the
+VM would then run exposed.
+
+1. Stop YouTrack: `docker compose stop` in `/srv/youtrack` (reach the VM from
+   the Proxmox console if SSH is refused).
+2. Operator-run and gated: set `youtrack_firewall_stage` to `0` (tofu variable,
+   `-var youtrack_firewall_stage=0`) and `just apply`. The plan must show only
+   VM 112's ipset, options and rules going away.
+3. Fix the rule in `tofu/youtrack_firewall.tf`.
+4. Roll forward: set `youtrack_firewall_stage` back to `1`, `just apply`, then
+   start YouTrack again with `just play-youtrack`. Never leave stage 0 with
+   YouTrack running.
 
 ## Troubleshooting
 

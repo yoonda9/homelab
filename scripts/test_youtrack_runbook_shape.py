@@ -102,9 +102,28 @@ def test_firewall_rollback_body() -> bool:
         "stop YouTrack first": stop is not None,
         "then stage 0": stage0 is not None and stop is not None and stop.start() < stage0.start(),
         "variable named": "youtrack_firewall_stage" in s,
+        "roll-forward to stage 1": bool(re.search(r"back to `1`|stage 1", s)),
+        "stage 0 apply is gated": bool(re.search(r"gated", s)),
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"firewall-rollback section orders stop-then-stage-0 (missing: {bad})")
+
+
+def test_upgrade_restore_body() -> bool:
+    up = _section(_body(), "Upgrade")
+    rs = _section(_body(), "Restore")
+    checks = {
+        "upgrade names the allow-upgrade play": "just play-youtrack -e youtrack_allow_upgrade=true" in up,
+        "upgrade backs up before the play": _ordered(up, ["backup", "just play-youtrack -e youtrack_allow_upgrade=true"]),
+        "upgrade says forward-only, rollback is restore": "forward-only" in up and "Restore" in up,
+        "restore has the monthly Database Backup check": bool(re.search(r"monthly|once a month", rs, re.I)) and "Database Backup" in rs,
+        "restore has the by-hand off-VM copy": bool(re.search(r"by-hand off-VM copy", rs, re.I)),
+        "restore moves aside before deleting": _ordered(rs, ["move", "aside", "delete the moved-aside"]),
+        "restore removes the deployed-image stamp": ".deployed-image" in rs,
+        "restore reapplies configure": "configure stamp" in rs,
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"upgrade and restore sections carry their procedures (missing: {bad})")
 
 
 def _sub(body: str, title: str) -> str:
@@ -279,6 +298,7 @@ def main() -> int:
         test_architecture_body(),
         test_first_install_body(),
         test_firewall_rollback_body(),
+        test_upgrade_restore_body(),
         test_first_install_identity_route(),
         test_identity_ordering(),
         test_break_glass_body(),
