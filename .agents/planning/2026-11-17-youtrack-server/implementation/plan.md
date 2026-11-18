@@ -34,7 +34,7 @@ This plan comes from [../design/detailed-design.md](../design/detailed-design.md
 
 - [ ] **Step 1:** VM 112 infrastructure: new `vm_harden` role (VM 112 only), tofu entry with a `moved` precondition rename, named firewall resources, runner guards narrowed, inventory, `play-youtrack *ARGS`, runbook skeleton; ⛔ `tofu apply`
 - [ ] **Step 2:** `youtrack` role core: defaults, task order, upgrade guard with a `.deployed-image` stamp, configure stamp in `conf/`, `State.Running`. The container answers in wizard state
-- [ ] **Step 3:** ⛔ Traefik route on CT 111; ⛔ wizard and settings (C5). **End-to-end: the operator uses YouTrack through its hostname on the LAN** (X1; C4a dropped, DEC-004)
+- [ ] **Step 3:** ⛔ Traefik route on CT 111; ⛔ wizard and settings (C5). **End-to-end: the operator uses YouTrack through its hostname on the LAN** (X1; C4a dropped, DEC-004; the ts.net node C4c is a later gate row, DEC-007)
 - [ ] **Step 4:** ⛔ Off-LAN access and identity: Access app + Protect with Access (C1), OIDC SaaS app (C2), OIDC module and break-glass (C6), Access-guard and liveness monitors (C10)
 - [ ] **Step 5:** REST bootstrap (`just yt-bootstrap`): built-in daily backup schedule, groups and membership, roles, `agent`, HOMELAB + LUMO, Epics boards; ⛔ operator-run with a session token. First archive recorded (X5)
 - [ ] **Step 6:** ⛔ Agent tokens (C7) and Claude Code over MCP (X3)
@@ -155,7 +155,8 @@ This plan comes from [../design/detailed-design.md](../design/detailed-design.md
 - **`group_vars/all/vars.yml`:** `internal_services` += `youtrack`.
 - **Don't change** the `websecure` timeouts or the TLS options.
 - Code lands **with** the ⛔ CT 111 gate. Apply with `ansible-playbook site.yml --limit docker_host`. The file provider hot-reloads.
-- **C4a dropped (DEC-004):** no tailnet path; the LAN machine carries the hosts entry `192.168.1.111 youtrack.yoonnation.com`.
+- **C4a dropped (DEC-004):** no split DNS; the LAN machine carries the hosts entry `192.168.1.111 youtrack.yoonnation.com`.
+- **C4c (DEC-007):** the Tailscale container on CT 111 serving `youtrack.taile69cf7.ts.net`, with the Host rule on the youtrack router, lands as the gate row `gate-tsnet-node` (code with the gate; docker_host reaches CT 111 on any unrestricted play). Measures: Host preservation, the Hub URL list (D8), the tailnet ACL (D15).
 - **⛔ C5:**
   - the wizard through the hostname: base URL, **non-default admin username** (login, password and TOTP recovery codes to the vault), guest off, statistics off, **Free Plan** before any user exists
   - TOTP for the admin
@@ -214,7 +215,7 @@ Mutation proof on removed lines.
 
 **Demo.**
 - **Off-LAN:** `curl -sI https://youtrack.yoonnation.com` → a redirect to Access. The browser goes Google + MFA, then a near-silent OIDC login.
-- **The operator on the LAN (hosts entry):** OIDC works.
+- **The operator on the LAN (hosts entry):** OIDC works. The C2 OIDC app also carries `https://youtrack.taile69cf7.ts.net` as a second redirect URL (DEC-007), exercised after the ts.net gate row.
 - **Fail-closed drill:** temporarily disable the youtrack Access app's policy → the tunnel answers **403** at cloudflared and the Access-guard monitor goes **red**. Restore it → green.
 - **Liveness:** `docker stop -t 60 youtrack` → the liveness monitor goes red. `just play-youtrack` → it's started again → green.
 - **Break-glass:** with the Cloudflare team domain blocked in a hosts file, the admin + TOTP login works.
@@ -269,7 +270,7 @@ Plus `test_justfile_shape.py` (the recipe, `*ARGS`, the `venv-sync` dependency) 
 
 ## Step 6: ⛔ Agent tokens and Claude Code over MCP (R5.3, R5.4; C7; X3)
 
-**Objective.** An agent on a LAN laptop (hosts entry) works in HOMELAB and LUMO through `/mcp` as `agent`, and can't delete.
+**Objective.** An agent on a LAN laptop (hosts entry), or a tailnet laptop at `https://youtrack.taile69cf7.ts.net/mcp` once the ts.net gate row has landed (DEC-007), works in HOMELAB and LUMO through `/mcp` as `agent`, and can't delete.
 
 **Guidance.**
 - **⛔ C7:** mint a named token for `agent` straight into the laptop's secret store.
@@ -377,7 +378,7 @@ Mutation proof on removed lines.
 - "stop YouTrack" before stage 0 in "Firewall rollback"
 - the post-go-live gate statement
 - the monthly *Database Backup* check and the deferred-backup accepted-risk line
-- the "Add the second person" procedure with all steps (step 2, the tailnet grant, is dropped per DEC-004) (Access + OIDC emails, account, bootstrap `humans` list, phone app, OIDC checks), and its statement that it is not a go-live condition
+- the "Add the second person" procedure with all steps (step 2, the tailnet grant, is the D15 grant of DEC-007) (Access + OIDC emails, account, bootstrap `humans` list, phone app, OIDC checks), and its statement that it is not a go-live condition
 
 Mutation proof on a removed section.
 

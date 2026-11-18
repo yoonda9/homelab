@@ -40,8 +40,9 @@ Operator-run, in this order:
 
 5. Apply the CT 111 route: `ansible-playbook site.yml --limit docker_host`
    (run from `ansible/`). Traefik hot-reloads the file provider.
-6. From a LAN machine add the hosts entry (DEC-004: there is no tailnet path
-   and no DNS override; off-LAN access is Cloudflare Access, Step 4):
+6. From a LAN machine add the hosts entry (no DNS override exists, DEC-004;
+   off-LAN browsers use Cloudflare Access, Step 4; tailnet devices use the
+   ts.net node, C4c below):
 
    ```
    192.168.1.111 youtrack.yoonnation.com
@@ -53,6 +54,15 @@ Operator-run, in this order:
    before any user exists; enrol TOTP. Then check that *Update Info* shows the
    update check on and that JetBrains AI is off.
 8. Identity (next subsection), then the REST bootstrap (the Bootstrap subsection below).
+9. C4c, the tailnet path (DEC-007; operator-run, after the Step 3 gate lands the
+   code): a Tailscale container on CT 111 joins the tailnet as `youtrack`
+   (userspace networking, tagged auth key from the vault) and serves
+   `https://youtrack.taile69cf7.ts.net`, handed to Traefik's youtrack route.
+   Add that URL to Hub's YouTrack service URLs (the base URL stays
+   `https://youtrack.yoonnation.com`) and as a second redirect URL in the C2
+   OIDC app. From an off-LAN tailnet device,
+   `curl -sI https://youtrack.taile69cf7.ts.net/` must show SAMEORIGIN and HSTS.
+   No DNS override and no subnet route are involved.
 
 ### Identity
 
@@ -142,7 +152,8 @@ Not yet written (Step 9).
 
 Use this when Cloudflare is out of the path (Access outage, a broken OIDC app)
 or the OIDC login fails. With Cloudflare down, reach YouTrack from the LAN with
-the hosts entry below.
+the hosts entry below, or from a tailnet device at
+`https://youtrack.taile69cf7.ts.net` (C4c; it does not touch Cloudflare).
 
 1. On the operator machine add this hosts entry, so the name resolves to
    Traefik on the LAN and skips the tunnel:
@@ -156,6 +167,11 @@ the hosts entry below.
    TOTP code. Use a recovery code if the authenticator is lost. The Hub login
    form is throttled, so do not retry fast; wait out the lockout.
 3. Fix the OIDC module or the Access app, then remove the hosts entry.
+
+Agents (Claude Code with the bot token) reach `/mcp` the same way: from a LAN
+machine with the hosts entry, or from a tailnet laptop at
+`https://youtrack.taile69cf7.ts.net/mcp`. Token auth involves no redirects, so
+the second hostname needs nothing more.
 
 The admin account is local to YouTrack and does not depend on Cloudflare. If
 the Free plan lacks the OIDC SaaS app, the R3.2 fallback (the Google auth

@@ -118,10 +118,11 @@ def test_first_install_identity_route() -> bool:
     checks = {
         "route, hosts entry, C5, Identity all named": all(p >= 0 for p in pos),
         "in that order": pos == sorted(pos) and all(p >= 0 for p in pos),
-        "C4a absent (DEC-004: no tailnet path)": "C4a" not in _body() and "split dns" not in _body().lower() and "split-dns" not in _body().lower(),
+        "C4a absent (split DNS stays dropped, DEC-004)": "C4a" not in _body() and "split dns" not in _body().lower() and "split-dns" not in _body().lower(),
+        "C4c ts.net node present (DEC-007)": "C4c" in s and "youtrack.taile69cf7.ts.net" in s and "tailscale" in s.lower(),
     }
     bad = [k for k, v in checks.items() if not v]
-    return _report(not bad, f"first install carries route, hosts entry, C5 then Identity in order, no C4a (missing: {bad})")
+    return _report(not bad, f"first install carries route, hosts entry, C5 then Identity in order, no C4a, C4c ts.net node named (missing: {bad})")
 
 
 def test_identity_ordering() -> bool:
@@ -144,7 +145,8 @@ def test_break_glass_body() -> bool:
     checks = {
         "hosts entry line": re.search(r"^\s*192\.168\.1\.111 youtrack\.yoonnation\.com\s*$", s, re.M) is not None,
         "admin + TOTP": re.search(r"vault \(the non-default admin login made in C5\)", s) is not None and "TOTP" in s,
-        "no tailnet path (DEC-004)": "tailnet" not in s.lower() and "C4a" not in s,
+        "no C4a / split DNS (DEC-004 stays)": "C4a" not in s and "split" not in s.lower(),
+        "ts.net path named as an alternative (DEC-007)": "youtrack.taile69cf7.ts.net" in s and "tailnet" in s.lower(),
         "Hub login throttled": re.search(r"Hub login\s+form is throttled", s) is not None,
         "R3.2 reference": "R3.2" in s,
     }
