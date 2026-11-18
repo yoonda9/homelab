@@ -480,3 +480,7 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 ## Builder note: tsnet-svc-youtrack-code (2026-11-18)
 - Guards first (4 red: route shape, image pin, service block, serve config), then code; `test_traefik_config_shape.py` 63/63; `just test` green except the known absent logs/plex-latency.jsonl; ansible-lint --offline --profile production exit 0 inside just test. No play run; gate 1484 untouched.
 - Mutants (each reverted via /bin/cp -f): M1 drop TS_USERSPACE -> FAIL tailscale service block (flags=False); M2 literal tskey in compose -> FAIL no plaintext secret literals + FAIL service block (authkey=False); M3 drop ts.net Host on `youtrack` -> FAIL youtrack route shape AND FAIL web-twin guard; M4 Proxy traefik:443 -> FAIL serve config shape (Handlers); M5 v1.95.0 same digest -> FAIL image digest-pinned and >= v1.96 (floating-tag guard stays OK); M6 drop /config mount -> FAIL service block (serve_config=False).
+
+## Finalizer: tsnet-svc-youtrack-code CLOSED (2026-11-18)
+- review.passed on 81f798f: just test 66/67 (only the known absent plex-latency log), shape 63/63, ansible-lint production clean, M1 re-mutant red and restored, no play run. Task task-1795023106-d068 closed. Gate 1484 stays OPEN for the operator-run demo.
+- Next: `tsnet-svc-youtrack-docs` (task-1795023140-fe91, P3) is ready; advancing. After it closes only operator gates remain: park.
