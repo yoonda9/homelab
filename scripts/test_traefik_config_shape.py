@@ -9872,7 +9872,8 @@ def test_youtrack_route_shape() -> bool:
     """YouTrack's file-provider route: own headers, never security-headers.
 
     security-headers carries `frameDeny`, which breaks YouTrack, so the route uses
-    `youtrack-headers` (SAMEORIGIN, no frameDeny, HSTS, X-Forwarded-Proto https).
+    `youtrack-headers` (SAMEORIGIN, no frameDeny, HSTS, X-Forwarded-Proto https,
+    X-Forwarded-Port "443").
     Both the websecure router and its :80 tunnel twin carry internal-allowlist +
     youtrack-headers and NEVER security-headers; the router has a certResolver;
     its Host() equals the host of `youtrack_base_url`; and the backend URL equals
@@ -9885,6 +9886,9 @@ def test_youtrack_route_shape() -> bool:
         and re.search(r'frameDeny', mw) is None
         and re.search(r'(?m)^\s*stsSeconds:\s*[1-9]\d*\s*$', mw) is not None
         and re.search(r'(?m)^\s*X-Forwarded-Proto:\s*https\s*$', mw) is not None
+        # Quoted: customRequestHeaders is map[string]string. Without it the :80
+        # tunnel twin forwards Port 80 and Hub redirects to https://...:80/hub/auth/login.
+        and re.search(r'(?m)^\s*X-Forwarded-Port:\s*"443"\s*$', mw) is not None
     )
     failures = [] if mw_ok else ["youtrack-headers"]
     for name in ("youtrack", "youtrack-web"):

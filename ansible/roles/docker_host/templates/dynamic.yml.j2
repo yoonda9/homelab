@@ -23,6 +23,10 @@ http:
     # YouTrack's own header set. NOT security-headers: its frameDeny sends
     # X-Frame-Options: DENY, which breaks YouTrack's same-origin framing. SAMEORIGIN
     # only, and frameDeny must stay absent (guarded).
+    # X-Forwarded-Port is pinned with Proto: on the :80 tunnel twin Traefik sends
+    # Port 80, and Hub's /hub/api/rest/oauth2/auth then 303s to
+    # https://youtrack.<domain>:80/hub/auth/login (TLS to a plain port; the browser
+    # fails). Measured on VM 112 2026-11-18: Port 80 -> ":80", Port 443 or absent -> clean.
     youtrack-headers:
       headers:
         stsSeconds: 31536000
@@ -32,6 +36,7 @@ http:
         referrerPolicy: strict-origin-when-cross-origin
         customRequestHeaders:
           X-Forwarded-Proto: https
+          X-Forwarded-Port: "443"
 
     # LAN + Tailscale (v4/v6) + the broad Docker private range. Internal routers
     # (whoami, extras) carry this so they are reachable on the LAN/Tailscale and
