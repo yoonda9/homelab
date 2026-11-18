@@ -213,6 +213,37 @@ def test_agent_access_body() -> bool:
     return _report(not bad, f"agent access covers config form, register by name, revoke then mint (missing: {bad})")
 
 
+def test_gitlab_and_rotation_body() -> bool:
+    """Step 7: GitLab section, both rotation procedures, 40-failure note, Import commits."""
+    body = _body()
+    g = _sub(_section(body, "First install"), "GitLab")
+    r = _section(body, "Token rotation")
+    pat = _sub(r, "GitLab PAT")
+    svc = _sub(r, "Service token and headers")
+    checks = {
+        "GitLab subsection exists": bool(g.strip()),
+        "webhook path named and to be measured": "/api/vcsHooksReceiver/gitlab/" in g
+        and re.search(r"read the real webhook URL", g, re.I) is not None
+        and "research/gitlab-integration.md" in g,
+        "Service Auth with GitLab ranges": "Service Auth" in g and "34.74.90.64/28" in g and "34.74.226.0/24" in g,
+        "both CF-Access headers": "CF-Access-Client-Id" in g and "CF-Access-Client-Secret" in g,
+        "Import commits recovery": "Import commits and open pull requests" in g,
+        "40-failure auto-disable note": re.search(r"40 consecutive\s+failures", g) is not None
+        and re.search(r"permanently", g) is not None,
+        "Test re-enables": re.search(r"\*\*Test\*\*", g) is not None and "2xx" in g,
+        "persistence test and R2.3 fallback": "disable then enable" in g and "R2.3" in g,
+        "PAT rotation subsection": bool(pat.strip()) and "per integration" in pat and "archive exposure" in pat,
+        "PAT rotation orders new before revoke": _ordered(pat, ("Create the new PAT", "replace the token", "Revoke the old PAT")),
+        "service token rotation subsection": bool(svc.strip()) and "CF-Access-Client-Secret" in svc,
+        "service token: add new, test, then remove old": _ordered(
+            svc, ("add it to the Service Auth", "**Test**", "remove the old token")
+        ),
+        "no stale not-yet-written in Token rotation": "not yet written" not in r.lower(),
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"GitLab section and both rotations are pinned (missing: {bad})")
+
+
 def _ordered(s: str, needles) -> bool:
     pos = [s.lower().find(n.lower()) for n in needles]
     return all(p >= 0 for p in pos) and pos == sorted(pos)
@@ -254,6 +285,7 @@ def main() -> int:
         test_access_guard_troubleshooting(),
         test_bootstrap_body(),
         test_agent_access_body(),
+        test_gitlab_and_rotation_body(),
         test_references_resolve(),
     ]
     total, passed = len(results), sum(results)

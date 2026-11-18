@@ -193,6 +193,48 @@ laptop is an immediate revoke. Revoke first, then mint, in this order:
    register (mark the old row revoked).
 4. Re-run `claude mcp list` on that client, and repeat the delete probe above.
 
+### GitLab
+
+Operator-run (C8 and C3). LUMO issue IDs link from GitLab, and LUMO commits and
+merge requests attach to issues through a webhook that only GitLab, holding the
+service token, can reach. Do the steps in this order.
+
+1. The PAT: on GitLab.com Free only a personal access token works (scopes `api`,
+   `read_user`, `read_repository`; owner is Maintainer on `lumologic/lumologic`;
+   365 days at most). Put it in the vault with its expiry date.
+2. In YouTrack create the VCS integration LUMO <-> `lumologic/lumologic`:
+   attach-only, branch references on.
+3. Read the real webhook URL in GitLab *Settings > Webhooks*. The working
+   assumption is `https://youtrack.yoonnation.com/api/vcsHooksReceiver/gitlab/<integration-id>`
+   (unverified on 2026.2); the path you read there is the measured path, and it
+   is what the Service Auth app below must scope to. Write it back to
+   `.agents/planning/2026-11-17-youtrack-server/research/gitlab-integration.md`.
+4. Do C3 promptly, before GitLab's next delivery. Deliveries that hit Access
+   without it fail, and 40 consecutive failures disable the hook permanently
+   (see Failure handling below):
+   - create the Cloudflare service token (1 year, expiry alert on);
+   - create a path-scoped **Service Auth** Access app on the measured path:
+     Include = the service token, Require = GitLab's source ranges
+     `34.74.90.64/28` and `34.74.226.0/24`;
+   - add that app's AUD to the Protect-with-Access list on the tunnel hostname;
+   - on the YouTrack-made hook add the two custom headers `CF-Access-Client-Id`
+     and `CF-Access-Client-Secret` (GitLab masks the values in *Recent events*);
+   - click GitLab's **Test** on the hook: a 2xx re-enables it if it was paused.
+5. Click *Import commits and open pull requests* once on the integration, to
+   catch up history from before it existed, then link the integration on the
+   project or group.
+6. Persistence test: in YouTrack disable then enable the integration, and look
+   at the hook's headers again. YouTrack may re-create its hook and drop the
+   hand-added headers. If they are gone, do not improvise: take the R2.3
+   fallback through a design addendum and a new plan row.
+
+Failure handling. GitLab disables a hook temporarily after 4 consecutive
+failures (backing off up to 24 hours) and permanently after 40 consecutive
+failures; only a 2xx from **Test** re-enables a disabled hook. A Cloudflare
+login redirect or a 403 counts as a failure, so a broken Service Auth app can
+kill the hook within 40 pushes. Missed commits are recovered with *Import
+commits and open pull requests* (outbound only, so it needs no inbound path).
+
 ## Upgrade
 
 Not yet written (Step 2 and Step 9).
@@ -203,7 +245,38 @@ Not yet written (Step 9).
 
 ## Token rotation
 
-Not yet written (Step 9).
+Two rotations live here. The agent token (C7) is under Agent access ->
+Revoke and mint.
+
+### GitLab PAT
+
+The PAT in the VCS integration expires in at most 365 days, and YouTrack has no
+bulk rotation, so calendar the renewal and rotate it **per integration**, and
+at once after any archive exposure (a leaked backup or config copy).
+
+1. Create the new PAT on GitLab.com (same scopes, same owner) and vault it with
+   its expiry date.
+2. In YouTrack open the VCS integration and replace the token. Do not delete
+   the integration: a fresh integration creates a new hook.
+3. Revoke the old PAT in GitLab (the original is inactive at once on rotation).
+4. Check: the next commit referencing `LUMO-1` still attaches, and GitLab
+   *Recent events* shows 2xx.
+5. If a webhook was paused meanwhile, click **Test** (2xx re-enables it), then
+   run *Import commits and open pull requests* once.
+
+### Service token and headers
+
+The Cloudflare service token lasts 1 year, with its expiry alert on. Rotate it
+before expiry; the headers on the hook are the second half of the job.
+
+1. Create the new service token in Cloudflare and add it to the Service Auth
+   app's Include rule next to the old one.
+2. Replace `CF-Access-Client-Id` and `CF-Access-Client-Secret` on the hook in
+   GitLab *Settings > Webhooks*, then click **Test**: a 2xx proves the new pair.
+3. Only then remove the old token from the Include rule and delete it.
+   Deleting it first makes every delivery fail, and 40 consecutive failures
+   disable the hook permanently.
+4. Re-check the Demo: a commit `LUMO-1 test webhook` attaches to LUMO-1.
 
 ## Add a project
 
