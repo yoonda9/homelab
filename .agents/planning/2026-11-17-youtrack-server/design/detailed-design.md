@@ -670,7 +670,7 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
 8. Whether the wizard registers extra Hub base URLs; whether "Create Admin Username" renames or adds an account.
 9. REST: project creation without `template` = the Default template (Type includes Epic); writable `swimlaneSettings`; effective-permission read-back.
 10. Whether project-team membership grants a role on 2026.2 (and which one).
-11. Whether `configure` accepts `--base-url` and `-J` options in one call; whether `disable.configuration.wizard.on.upgrade` affects a fresh install's wizard.
+11. (Measured 2026-11-18: yes, one call is accepted; the role uses a single call.) Whether `configure` accepts `--base-url` and `-J` options in one call; whether `disable.configuration.wizard.on.upgrade` affects a fresh install's wizard.
 12. Throttling scope (per login or per IP) and how the `-J` flag and the UI toggle interact.
 13. Whether YouTrack calls its own base URL from VM 112.
 14. WAN-IP hairpin from VM 112; IPv6 reachability of CT 111's published ports from the WAN.

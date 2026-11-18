@@ -30,25 +30,11 @@
   changed_when: true
   failed_when: false
 
-- name: Run configure in one call (only once D11 is measured)
+- name: Run configure (base URL and JVM options in one call)
   ansible.builtin.command: >-
     docker run --rm -v {{ youtrack_root }}/conf:/opt/youtrack/conf
     {{ youtrack_image }} configure {{ youtrack_configure_base_args }} {{ youtrack_configure_jvm_args }}
-  when: youtrack_configure_wanted | bool and youtrack_configure_single_call | bool
-  changed_when: true
-
-- name: Run configure --base-url
-  ansible.builtin.command: >-
-    docker run --rm -v {{ youtrack_root }}/conf:/opt/youtrack/conf
-    {{ youtrack_image }} configure {{ youtrack_configure_base_args }}
-  when: youtrack_configure_wanted | bool and not youtrack_configure_single_call | bool
-  changed_when: true
-
-- name: Run configure with the JVM options
-  ansible.builtin.command: >-
-    docker run --rm -v {{ youtrack_root }}/conf:/opt/youtrack/conf
-    {{ youtrack_image }} configure {{ youtrack_configure_jvm_args }}
-  when: youtrack_configure_wanted | bool and not youtrack_configure_single_call | bool
+  when: youtrack_configure_wanted | bool
   changed_when: true
 
 - name: Write the configure stamp

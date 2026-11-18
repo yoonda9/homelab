@@ -41,7 +41,6 @@ def test_every_variable_in_defaults() -> bool:
         "youtrack_base_url", "youtrack_listen_port", "youtrack_jvm_options",
         "youtrack_stop_grace", "youtrack_allow_upgrade",
         "youtrack_upgrade_backup_max_age_min", "vm_harden_needrestart_exclude",
-        "youtrack_configure_single_call",
     ]
     missing = [n for n in names if _default(n) is None]
     return _report(not missing, f"defaults/main.yml defines every §5.2 variable (missing: {missing})")
@@ -178,11 +177,12 @@ def test_configure_task() -> bool:
         "base url arg": "--base-url={{ youtrack_base_url }}" in t,
         "both -J via var": "youtrack_jvm_options" in t and "-J" in t,
         "runs the pinned image": "docker run --rm" in t and "{{ youtrack_root }}/conf:/opt/youtrack/conf" in t and "{{ youtrack_image }}" in t and " configure" in t,
-        "two-call switch": "youtrack_configure_single_call" in t,
+        "no D11 switch": "single_call" not in t and "D11" not in t and _default("youtrack_configure_single_call") is None,
+        "exactly one configure run": len(re.findall(r"docker run --rm", t)) == 1
+            and re.search(r"configure \{\{ youtrack_configure_base_args \}\} \{\{ youtrack_configure_jvm_args \}\}", t) is not None,
         "graceful stop": "compose.yml stop -t {{ youtrack_stop_grace" in t and not re.search(r"docker\s+(kill|rm\s+-f)", t),
         "stamp written": "copy:" in t or "ansible.builtin.copy" in t,
         "wired": bool(re.search(r"import_tasks:\s*configure\.yml", main)),
-        "switch default false": (_default("youtrack_configure_single_call") or "") == "false",
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"configure.yml matches design 4.4 row 4 (failing: {bad})")
