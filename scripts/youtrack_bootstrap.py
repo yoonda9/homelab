@@ -109,11 +109,28 @@ class Table:
 
 
 def perm_keys(role):
-    return [p["permission"]["key"] for p in role.get("permissions", [])]
+    # A role's permissions are Permission objects {name, key, id} with id == key
+    # (measured on 2026.2.19840, 2026-11-18), not {"permission": {...}} wrappers.
+    return [p["key"] for p in role.get("permissions", [])]
 
 
 def perm_body(keys):
-    return [{"permission": {"key": k}} for k in keys]
+    # Referenced by id (= key) WITH $type. Measured 2026-11-18: on a role
+    # update, [{"id": k}] without $type answers 200 and WIPES the permissions;
+    # [{"key": k}] is a 400. Every role write is still read back in step_roles.
+    return [{"id": k, "$type": "Permission"} for k in keys]
+
+
+def closure(keys, implied):
+    # The server adds implied permissions on write (READ_ISSUE brings
+    # project-read-basic), so compare against the closure, not the bare list.
+    out, todo = set(keys), list(keys)
+    while todo:
+        for k in implied.get(todo.pop(), ()):
+            if k not in out:
+                out.add(k)
+                todo.append(k)
+    return out
 
 
 def step_admin(c, rows):
@@ -150,7 +167,10 @@ def ensure_members(c, gname, logins, groups, users, rows):
             rows.add(f"group {gname} member {login}", "member", "member", "ok")
             continue
         if g["id"]:
-            c.write(f"/api/groups/{g['id']}/users", {"id": uid})
+            # Measured 2026-11-18: POST the collection /ownUsers with {"id"}. The
+            # /users collection is GET-only, and /ownUsers/{userId} (the path the
+            # OpenAPI lists) answers 404 for a user who is not yet a member.
+            c.write(f"/api/groups/{g['id']}/ownUsers", {"id": uid})
         g["logins"].add(login)
         rows.add(f"group {gname} member {login}", "member", "not a member", "add")
 
@@ -180,32 +200,57 @@ def step_groups(c, cfg, managed, rows):
 
 
 def step_roles(c, cfg, rows):
-    roles = {r["name"]: r for r in c.get("/api/roles", "id,name,permissions(permission(key))")}
+    # The config names permissions by display name ("Delete Issue"); the API
+    # speaks keys (JetBrains.YouTrack.DELETE_ISSUE). Comparing the two never
+    # matches, which would silently keep every `remove` entry, so translate
+    # through /api/permissions and refuse a name this server does not list.
+    perms = c.get("/api/permissions", "key,name,impliedPermissions(key)")
+    cat = {p["name"]: p["key"] for p in perms}
+    implied = {p["key"]: [i["key"] for i in p.get("impliedPermissions", [])] for p in perms}
+    roles = {r["name"]: r for r in c.get("/api/roles", "id,name,permissions(key)")}
     out = {}
     for name, spec in cfg["roles"].items():
+        listed = [n for f in ("remove", "add", "assert_absent", "permissions") for n in spec.get(f, [])]
+        unknown = [n for n in listed if n not in cat]
+        if unknown:
+            rows.add(f"role {name}", "known permission names", f"unknown {unknown}", "refuse: no such permission on this server")
+            continue
         if "base" in spec:
             base = roles.get(spec["base"])
             if base is None:
                 rows.add(f"role {name}", f"base {spec['base']}", "absent", "refuse: base role missing")
                 continue
-            want = [k for k in perm_keys(base) if k not in spec.get("remove", [])]
-            want += [k for k in spec.get("add", []) if k not in want]
-            bad = [k for k in spec.get("assert_absent", []) if k in want]
-            if bad:
-                rows.add(f"role {name}", f"without {bad}", "present via base", "refuse: base role grants an asserted-absent permission")
-                continue
+            remove = {cat[n] for n in spec.get("remove", [])}
+            want = [k for k in perm_keys(base) if k not in remove]
+            want += [cat[n] for n in spec.get("add", []) if cat[n] not in want]
         else:
-            want = list(spec["permissions"])
+            want = [cat[n] for n in spec["permissions"]]
+        expect = closure(want, implied)
+        bad = [n for n in spec.get("assert_absent", []) if cat[n] in expect]
+        if bad:
+            rows.add(f"role {name}", f"without {bad}", "present via base or implied", "refuse: role would grant an asserted-absent permission")
+            continue
+        back = [n for n in spec.get("remove", []) if cat[n] in expect]
+        if back:
+            rows.add(f"role {name}", f"without {back}", "re-added by an implied permission", "refuse: a kept permission implies a removed one")
+            continue
         cur = roles.get(name)
         if cur is None:
             made = c.write("/api/roles", {"name": name, "permissions": perm_body(want)})
             roles[name] = {"id": made.get("id")}
-            rows.add(f"role {name}", f"{len(want)} permissions", "absent", "create")
-        elif set(perm_keys(cur)) != set(want):
+            rows.add(f"role {name}", f"{len(expect)} permissions", "absent", "create")
+        elif set(perm_keys(cur)) != expect:
             c.write(f"/api/roles/{cur['id']}", {"name": name, "permissions": perm_body(want)})
-            rows.add(f"role {name}", f"{len(want)} permissions", f"{len(perm_keys(cur))} permissions", "update")
+            rows.add(f"role {name}", f"{len(expect)} permissions", f"{len(perm_keys(cur))} permissions", "update")
         else:
-            rows.add(f"role {name}", f"{len(want)} permissions", "same", "ok")
+            rows.add(f"role {name}", f"{len(expect)} permissions", "same", "ok")
+            out[name] = roles[name]
+            continue
+        rid = roles[name].get("id")
+        if rid and not c.dry_run:
+            got = set(perm_keys(c.get(f"/api/roles/{rid}", "id,name,permissions(key)")))
+            if got != expect:
+                rows.add(f"role {name}", f"{len(expect)} permissions", f"{len(got)} after the write", "refuse: permissions did not persist; check the role in the UI")
         out[name] = roles[name]
     return out
 
@@ -245,7 +290,8 @@ def step_projects(c, cfg, me, groups, users, rows):
                 rows.add(f"team {short} {login}", "member", "member", "ok")
                 continue
             if pid:
-                c.write(f"/api/admin/projects/{pid}/team/users", {"id": users[login]})
+                # team/users is GET-only on 2026.2 (live OpenAPI); writes go to ownUsers.
+                c.write(f"/api/admin/projects/{pid}/team/ownUsers", {"id": users[login]})
             rows.add(f"team {short} {login}", "member", "not a member", "add")
         outsiders = [m for g, s in cfg["groups"].items() if g not in spec["team"] for m in s["members"] if m in team]
         for login in outsiders:
@@ -253,10 +299,19 @@ def step_projects(c, cfg, me, groups, users, rows):
     return projs
 
 
-def step_assignments(c, cfg, roles, groups, projs, rows):
+def load_assignments(c):
+    # Live shape (2026.2, measured 2026-11-18): {role, holder, scope}, where
+    # scope is GlobalScope or ProjectScope{project}. There is no subject/project.
     have = set()
-    for a in c.get("/api/assignedRoles", "id,role(id,name),subject(id,name),project(id,shortName)"):
-        have.add((a["role"]["name"], a["subject"]["name"], (a.get("project") or {}).get("shortName")))
+    for a in c.get("/api/assignedRoles", "id,role(id,name),holder(id,name,login),scope($type,project(id,shortName))"):
+        scope = a.get("scope") or {}
+        short = (scope.get("project") or {}).get("shortName") if scope.get("$type") == "ProjectScope" else None
+        have.add((a["role"]["name"], (a.get("holder") or {}).get("name"), short))
+    return have
+
+
+def step_assignments(c, cfg, roles, groups, projs, rows):
+    have = load_assignments(c)
     for a in cfg["assignments"]:
         scopes = [None] if a.get("global") else list(a["projects"])
         for scope in scopes:
@@ -268,15 +323,54 @@ def step_assignments(c, cfg, roles, groups, projs, rows):
             if a["role"] not in roles:
                 rows.add(label, "assigned", "role not converged", "refuse: role has a refuse row above")
                 continue
-            body = {"role": {"id": roles[a["role"]].get("id")}, "subject": {"id": groups[a["group"]]["id"]}}
-            if scope:
-                body["project"] = {"id": projs[scope]}
+            # POST /api/assignedRoles works although the OpenAPI lists it GET-only
+            # (measured 2026-11-18 with a GlobalScope probe, then deleted).
+            body = {
+                "role": {"id": roles[a["role"]].get("id")},
+                "holder": {"id": groups[a["group"]]["id"], "$type": "UserGroup"},
+                "scope": {"$type": "ProjectScope", "project": {"id": projs[scope]}} if scope else {"$type": "GlobalScope"},
+            }
             c.write("/api/assignedRoles", body)
             rows.add(label, "assigned", "absent", "add")
 
 
+def step_verify(c, cfg, rows):
+    """Read back every membership, team and assignment the config asks for.
+
+    Several write shapes (group ownUsers, team ownUsers, a ProjectScope
+    assignment) were not exercised live before the first run, so a write that
+    answers 200 but does not persist must surface as a refuse row, not as ok.
+    """
+    if c.dry_run:
+        return
+    groups, users = load_groups(c), load_users(c)
+    missing = []
+    for gname, spec in cfg["groups"].items():
+        missing += [f"group {gname} member {m}" for m in spec["members"] if m in users and m not in groups.get(gname, {}).get("logins", set())]
+    projs = {p["shortName"]: p["id"] for p in c.get("/api/admin/projects", "id,shortName")}
+    for short, spec in cfg["projects"].items():
+        if short not in projs:
+            missing.append(f"project {short}")
+            continue
+        team = {u["login"] for u in c.get(f"/api/admin/projects/{projs[short]}/team/users", "id,login")}
+        missing += [f"team {short} {m}" for g in spec["team"] for m in cfg["groups"][g]["members"] if m in users and m not in team]
+    have = load_assignments(c)
+    for a in cfg["assignments"]:
+        for scope in ([None] if a.get("global") else list(a["projects"])):
+            if (a["role"], a["group"], scope) not in have:
+                missing.append(f"assign {a['role']} -> {a['group']} @ {scope or 'global'}")
+    for m in missing:
+        rows.add(f"verify {m}", "present after the run", "absent", "refuse: write did not persist; check in the UI")
+    if not missing:
+        rows.add("verify read-back", "all memberships, teams, assignments", "present", "ok")
+
+
 def step_boards(c, cfg, projs, rows):
     boards = c.get("/api/agiles", "id,name,projects(id,shortName),swimlaneSettings(enabled,field(name),values(name))")
+    # The swimlane field is a CustomFilterField referenced by id, and its id is
+    # the custom field's id (measured 2026-11-18: {"name": "Type"} -> 400
+    # "Property Entity.id is required"; {"id": <Type field id>} -> 200).
+    type_id = next((f["id"] for f in c.get("/api/admin/customFieldSettings/customFields", "id,name") if f.get("name") == "Type"), None)
     for short, spec in cfg["projects"].items():
         if not spec.get("epics_board"):
             continue
@@ -288,11 +382,14 @@ def step_boards(c, cfg, projs, rows):
             good = sw.get("enabled") and (sw.get("field") or {}).get("name") == "Type" and "Epic" in [v["name"] for v in sw.get("values", [])]
             rows.add(label, "Epic swimlanes", "ok" if good else "swimlanes not on Type: Epic", "ok" if good else "UI checklist")
             continue
+        if type_id is None:
+            rows.add(label, "Epic swimlanes", "no Type custom field", "UI checklist")
+            continue
         body = {
             "name": name,
             "projects": [{"id": projs[short]}],
             "swimlaneSettings": {"$type": "AttributeBasedSwimlaneSettings", "enabled": True,
-                                 "field": {"name": "Type"}, "values": [{"name": "Epic"}]},
+                                 "field": {"id": type_id, "$type": "CustomFilterField"}, "values": [{"name": "Epic"}]},
         }
         try:
             c.write("/api/agiles", body, template="kanban")
@@ -332,6 +429,7 @@ def run(args):
     projs = step_projects(c, cfg, me, groups, users, rows)
     step_assignments(c, cfg, roles, groups, projs, rows)
     step_boards(c, cfg, projs, rows)
+    step_verify(c, cfg, rows)
     rows.add("effective permissions (agent, per project)", "Agent allow-list", "REST cannot show them", "UI checklist: verify in UI")
     rows.render()
     return 2 if rows.drift() else 0

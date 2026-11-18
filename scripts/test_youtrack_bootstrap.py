@@ -24,18 +24,61 @@ SCRIPT = REPO_ROOT / "scripts" / "youtrack_bootstrap.py"
 VARS = REPO_ROOT / "ansible" / "group_vars" / "youtrack" / "vars.yml"
 TOKEN = "perm:test-session-token-not-real"
 
+# Display name -> key, copied from a live 2026.2.19840 GET /api/permissions
+# (2026-11-18). Keys differ from names on the real server, so a script that
+# confuses the two must fail here, not only in production.
+CATALOGUE = {
+    "Read Issue": "JetBrains.YouTrack.READ_ISSUE",
+    "Create Issue": "JetBrains.YouTrack.CREATE_ISSUE",
+    "Update Issue": "JetBrains.YouTrack.UPDATE_ISSUE",
+    "Delete Issue": "JetBrains.YouTrack.DELETE_ISSUE",
+    "Delete Attachment": "JetBrains.YouTrack.DELETE_ATTACHMENT_ISSUE",
+    "Delete Issue Comment": "JetBrains.YouTrack.DELETE_COMMENT",
+    "Create Issue Comment": "JetBrains.YouTrack.CREATE_COMMENT",
+    "Apply Commands Silently": "JetBrains.YouTrack.APPLY_COMMANDS_SILENTLY",
+    "Update Article": "JetBrains.YouTrack.UPDATE_ARTICLE",
+    "Read User Basic": "jetbrains.jetpass.user-read-basic",
+    "Read Project Basic": "jetbrains.jetpass.project-read-basic",
+    "Read Article": "JetBrains.YouTrack.READ_ARTICLE",
+}
+NAME_OF = {k: n for n, k in CATALOGUE.items()}
+# Live impliedPermissions (2026-11-18); the server adds these on every role write.
+IMPLIES = {
+    CATALOGUE["Read Issue"]: [CATALOGUE["Read Project Basic"]],
+    CATALOGUE["Update Article"]: [CATALOGUE["Read Article"], CATALOGUE["Read Project Basic"]],
+}
+# Deliberately NOT closed under IMPLIES (no Read Article), so the Agent role's
+# Update Article pulls Read Article in on write and the script must expect it.
 CONTRIBUTOR_PERMS = [
-    "Read Issue", "Create Issue", "Update Issue", "Delete Issue",
-    "Delete Attachment", "Delete Issue Comment", "Create Comment",
+    "Read Issue", "Read Project Basic", "Create Issue", "Update Issue", "Delete Issue",
+    "Delete Attachment", "Delete Issue Comment", "Create Issue Comment",
 ]
+OPERATOR = "yoonda"  # the operator's login (DEC-008); vars.yml humans: [yoonda]
+
+
+def implied_closure(keys):
+    out, todo = set(keys), list(keys)
+    while todo:
+        for k in IMPLIES.get(todo.pop(), []):
+            if k not in out:
+                out.add(k)
+                todo.append(k)
+    return out
+
+
+def perm_obj(key):
+    # The live shape of one entry in a role's permissions (measured 2026-11-18).
+    return {"name": NAME_OF[key], "key": key, "id": key, "$type": "Permission"}
 
 
 class Fake:
-    def __init__(self, *, admin=True, humans=("david",), agile_post_status=200):
+    def __init__(self, *, admin=True, humans=(OPERATOR,), agile_post_status=200, drop_role_perms=False, drop_writes=()):
         self.ids = itertools.count(1)
         self.calls = []
         self.admin = admin
         self.agile_post_status = agile_post_status
+        self.drop_role_perms = drop_role_perms  # a role POST that answers 200 but keeps no permissions
+        self.drop_writes = set(drop_writes)     # "members" / "team" / "assign": answer 200, keep nothing
         self.backup = {"isOn": False, "cronExpression": "", "filesToKeep": 0, "archiveFormat": "ZIP"}
         self.users = {}
         self.groups = {}
@@ -48,7 +91,7 @@ class Fake:
         self.add_user("root")
         for h in humans:
             self.add_user(h)
-        self.add_role("Contributor", CONTRIBUTOR_PERMS)
+        self.add_role("Contributor", [CATALOGUE[n] for n in CONTRIBUTOR_PERMS])
 
     def nid(self, prefix):
         return f"{prefix}-{next(self.ids)}"
@@ -86,24 +129,33 @@ class Fake:
         if path == "/api/groups":
             return 200, [{"id": g["id"], "name": n, "users": [{"id": u, "login": self.users[u]} for u in g["users"]]}
                          for n, g in self.groups.items()]
+        if path == "/api/permissions":
+            return 200, [{**perm_obj(k), "impliedPermissions": [{"key": i} for i in IMPLIES.get(k, [])]} for k in CATALOGUE.values()]
         if path == "/api/roles":
-            return 200, [{"id": r["id"], "name": r["name"], "permissions": [{"permission": {"key": k}} for k in r["perms"]]}
+            return 200, [{"id": r["id"], "name": r["name"], "permissions": [perm_obj(k) for k in r["perms"]]}
                          for r in self.roles.values()]
+        if path.startswith("/api/roles/"):
+            r = self.roles.get(path.split("/")[3])
+            return (200, {"id": r["id"], "name": r["name"], "permissions": [perm_obj(k) for k in r["perms"]]}) if r else (404, {"error": path})
         if path == "/api/admin/projects":
             return 200, [{"id": p["id"], "shortName": s, "name": p["name"]} for s, p in self.projects.items()]
         if path.startswith("/api/admin/projects/") and path.endswith("/team/users"):
             pid = path.split("/")[4]
             return 200, [{"id": u, "login": self.users[u]} for u in self.team.get(pid, set())]
         if path == "/api/assignedRoles":
+            # Live shape (2026-11-18): holder + scope{$type, project}; no subject/project.
             gname = {g["id"]: n for n, g in self.groups.items()}
             rname = {r["id"]: r["name"] for r in self.roles.values()}
             pshort = {p["id"]: s for s, p in self.projects.items()}
             return 200, [{
                 "id": a["id"],
-                "role": {"id": a["role"]["id"], "name": rname[a["role"]["id"]]},
-                "subject": {"id": a["subject"]["id"], "name": gname[a["subject"]["id"]]},
-                "project": {"id": a["project"]["id"], "shortName": pshort[a["project"]["id"]]} if a["project"] else None,
+                "role": {"id": a["role"], "name": rname[a["role"]]},
+                "holder": {"id": a["holder"], "name": gname[a["holder"]], "$type": "UserGroup"},
+                "scope": ({"$type": "ProjectScope", "project": {"id": a["project"], "shortName": pshort[a["project"]]}}
+                          if a["project"] else {"$type": "GlobalScope"}),
             } for a in self.assigned]
+        if path == "/api/admin/customFieldSettings/customFields":
+            return 200, [{"id": "cf-1", "name": "Priority"}, {"id": "cf-2", "name": "Type"}]
         if path == "/api/agiles":
             pshort = {p["id"]: s for s, p in self.projects.items()}
             return 200, [{**a, "projects": [{"id": p["id"], "shortName": pshort[p["id"]]} for p in a["projects"]]}
@@ -117,37 +169,62 @@ class Fake:
         if path == "/api/groups":
             gid = self.nid("g")
             self.groups[body["name"]] = {"id": gid, "users": set()}
-            return 200, {"id": gid}
-        if path.startswith("/api/groups/") and path.endswith("/users"):
+            return 200, {"id": gid, "$type": "NestedGroup"}
+        if path.startswith("/api/groups/") and "/ownUsers/" in path:
+            return 404, {"error": "not a member yet"}  # live: the item path 404s for a new member
+        if path.startswith("/api/groups/") and path.endswith("/ownUsers"):
+            # Live (2026-11-18): add a member by POSTing {"id"} to the collection.
             gid = path.split("/")[3]
             for g in self.groups.values():
-                if g["id"] == gid:
+                if g["id"] == gid and "members" not in self.drop_writes:
                     g["users"].add(body["id"])
-            return 200, {}
+            return 200, {"id": body["id"]}
         if path == "/api/users":
             self.created_users.append(body["login"])
             return 200, {"id": self.add_user(body["login"])}
-        if path == "/api/roles":
-            return 200, {"id": self.add_role(body["name"], [p["permission"]["key"] for p in body["permissions"]])}
-        if path.startswith("/api/roles/"):
-            rid = path.split("/")[3]
-            self.roles[rid]["perms"] = [p["permission"]["key"] for p in body["permissions"]]
+        if path == "/api/roles" or path.startswith("/api/roles/"):
+            # Permissions are referenced by id (= key). The live write shape is
+            # unverified; the script's read-back is what catches a wrong one.
+            if any("id" not in p for p in body["permissions"]):
+                return 400, {"error": "unable to locate an Entity-type entity unless its ID is also provided"}
+            keys = [p["id"] for p in body["permissions"]]
+            if any(k not in NAME_OF for k in keys):
+                return 400, {"error": f"unknown permission {keys}"}
+            if path != "/api/roles" and any(p.get("$type") != "Permission" for p in body["permissions"]):
+                keys = []  # live: an update without $type answers 200 and wipes the role
+            keys = [] if self.drop_role_perms else sorted(implied_closure(keys))
+            if path == "/api/roles":
+                return 200, {"id": self.add_role(body["name"], keys)}
+            self.roles[path.split("/")[3]]["perms"] = keys
             return 200, {}
         if path == "/api/admin/projects":
             pid = self.nid("p")
             self.projects[body["shortName"]] = {"id": pid, "name": body["name"]}
             return 200, {"id": pid}
-        if path.startswith("/api/admin/projects/") and path.endswith("/team/users"):
-            self.team.setdefault(path.split("/")[4], set()).add(body["id"])
+        if path.startswith("/api/admin/projects/") and path.endswith("/team/ownUsers"):
+            # team/users is GET-only live; members are added through ownUsers.
+            if "team" not in self.drop_writes:
+                self.team.setdefault(path.split("/")[4], set()).add(body["id"])
             return 200, {}
         if path == "/api/assignedRoles":
-            a = {"id": self.nid("a"), "role": body["role"], "subject": body["subject"], "project": body.get("project")}
-            self.assigned.append(a)
+            scope = body.get("scope") or {}
+            if "holder" not in body or scope.get("$type") not in ("GlobalScope", "ProjectScope"):
+                return 400, {"error": "assignment needs holder and scope"}
+            a = {"id": self.nid("a"), "role": body["role"]["id"], "holder": body["holder"]["id"],
+                 "project": (scope.get("project") or {}).get("id") if scope["$type"] == "ProjectScope" else None}
+            if "assign" not in self.drop_writes:
+                self.assigned.append(a)
             return 200, {"id": a["id"]}
         if path == "/api/agiles":
             if self.agile_post_status != 200:
                 return self.agile_post_status, {"error": "refused"}
-            self.agiles.append({"id": self.nid("ag"), **body})
+            sw = body.get("swimlaneSettings") or {}
+            if (sw.get("field") or {}).get("id") != "cf-2":
+                # live: a field given by name (no id) -> 400 Property Entity.id is required
+                return 400, {"error": "Entity.id-is-required"}
+            self.agiles.append({"id": self.nid("ag"), "name": body["name"], "projects": body["projects"],
+                                "swimlaneSettings": {"enabled": sw.get("enabled"), "field": {"name": "Type"},
+                                                     "values": [{"name": v["name"]} for v in sw.get("values", [])]}})
             return 200, {"id": self.agiles[-1]["id"]}
         return 404, {"error": path}
 
@@ -188,14 +265,14 @@ def serve(fake):
     return srv
 
 
-def run(fake, *args, token=TOKEN, script=SCRIPT):
+def run(fake, *args, token=TOKEN, script=SCRIPT, vars_path=VARS):
     srv = serve(fake)
     try:
         env = {k: v for k, v in os.environ.items() if k != "YOUTRACK_ADMIN_TOKEN"}
         if token is not None:
             env["YOUTRACK_ADMIN_TOKEN"] = token
         p = subprocess.run(
-            [sys.executable, "-I", str(script), "--base-url", f"http://127.0.0.1:{srv.server_port}", "--vars", str(VARS), *args],
+            [sys.executable, "-I", str(script), "--base-url", f"http://127.0.0.1:{srv.server_port}", "--vars", str(vars_path), *args],
             capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=60, check=False,
         )
     finally:
@@ -223,8 +300,12 @@ def test_first_run_posts_expected() -> bool:
         and len(f.assigned) == 3
         and paths.count("/api/admin/projects") == 2
     )
-    agent = next(r for r in f.roles.values() if r["name"] == "Agent")
-    ok = ok and "Delete Issue" not in agent["perms"] and "Update Article" in agent["perms"] and "Create Issue" in agent["perms"]
+    agent = next((r for r in f.roles.values() if r["name"] == "Agent"), {"perms": []})
+    k = CATALOGUE
+    ok = (ok and k["Delete Issue"] not in agent["perms"] and k["Delete Attachment"] not in agent["perms"]
+          and k["Delete Issue Comment"] not in agent["perms"] and k["Update Article"] in agent["perms"]
+          and k["Create Issue"] in agent["perms"] and k["Read Article"] in agent["perms"]
+          and "verify read-back" in p.stdout)
     return _report(ok, f"first run converges with the expected writes (rc={p.returncode}, {len(f.posts())} POSTs) {p.stderr[-200:]}")
 
 
@@ -251,7 +332,7 @@ def test_no_delete_anywhere() -> bool:
 def test_missing_human_exit2_no_create() -> bool:
     f = Fake(humans=())
     p = run(f)
-    ok = p.returncode == 2 and "david" in p.stdout and f.created_users == ["agent"]
+    ok = p.returncode == 2 and OPERATOR in p.stdout and f.created_users == ["agent"]
     return _report(ok, f"missing human -> exit 2, named in table, never created (rc={p.returncode}, created={f.created_users})")
 
 
@@ -260,8 +341,8 @@ def test_agents_never_in_team() -> bool:
     run(f)
     agent_uid = f.uid("agent")
     in_team = [pid for pid, us in f.team.items() if agent_uid in us]
-    team_posts = [c for c in f.posts() if c[1].endswith("/team/users")]
-    ok = agent_uid and not in_team and team_posts and all(c[2]["id"] == f.uid("david") for c in team_posts)
+    team_posts = [c for c in f.posts() if c[1].endswith("/team/ownUsers")]
+    ok = agent_uid and not in_team and team_posts and all(c[2]["id"] == f.uid(OPERATOR) for c in team_posts)
     return _report(bool(ok), f"agent in no project team; team POSTs only add humans (teams={f.team})")
 
 
@@ -270,7 +351,7 @@ def test_agent_membership_and_assignments() -> bool:
     run(f)
     agents = f.groups["agents"]["users"]
     humans = f.groups["humans"]["users"]
-    ok = agents == {f.uid("agent")} and humans == {f.uid("david")}
+    ok = agents == {f.uid("agent")} and humans == {f.uid(OPERATOR)}
     return _report(ok, "agents holds agent, humans holds the operator")
 
 
@@ -321,11 +402,40 @@ def test_agile_refusal_is_a_checklist_item() -> bool:
 
 def test_assert_absent_drift() -> bool:
     f = Fake()
-    f.roles[next(iter(f.roles))]["perms"].append("Apply Commands Silently")
+    silent = CATALOGUE["Apply Commands Silently"]
+    f.roles[next(iter(f.roles))]["perms"].append(silent)
     p = run(f)
     agent = [r for r in f.roles.values() if r["name"] == "Agent"]
-    ok = p.returncode == 2 and "Apply Commands Silently" in p.stdout and not any("Apply Commands Silently" in r["perms"] for r in agent)
+    ok = p.returncode == 2 and "Apply Commands Silently" in p.stdout and not any(silent in r["perms"] for r in agent)
     return _report(ok, f"base role carrying an asserted-absent permission -> exit 2, not granted (rc={p.returncode})")
+
+
+def _vars_with(old: str, new: str):
+    src = VARS.read_text()
+    if old not in src:
+        return None
+    d = pathlib.Path(tempfile.mkdtemp(prefix="ytboot-vars-"))
+    v = d / "vars.yml"
+    v.write_text(src.replace(old, new, 1))
+    return v
+
+
+def test_unknown_permission_name_refused() -> bool:
+    v = _vars_with("add: [Update Article]", "add: [Update Article, No Such Permission]")
+    if v is None:
+        return _report(False, "vars anchor `add: [Update Article]` not found")
+    f = Fake()
+    p = run(f, vars_path=v)
+    agent = [r for r in f.roles.values() if r["name"] == "Agent"]
+    ok = p.returncode == 2 and "No Such Permission" in p.stdout and not agent
+    return _report(ok, f"a permission name the server does not list -> exit 2, role not written (rc={p.returncode})")
+
+
+def test_role_readback_mismatch_refused() -> bool:
+    f = Fake(drop_role_perms=True)
+    p = run(f)
+    ok = p.returncode == 2 and "did not persist" in p.stdout
+    return _report(ok, f"a role write that keeps no permissions is read back and refused (rc={p.returncode})")
 
 
 def _mutant(old: str, new: str):
@@ -358,6 +468,67 @@ def test_mutant_agents_in_team_reds() -> bool:
     run(f, script=m)
     a = f.uid("agent")
     return _report(any(a in us for us in f.team.values()), "agents-in-team mutant puts the agent in a team (guard test would red)")
+
+
+def _agent_expected():
+    want = [CATALOGUE[n] for n in CONTRIBUTOR_PERMS if n not in ("Delete Issue", "Delete Attachment", "Delete Issue Comment")]
+    return implied_closure(want + [CATALOGUE["Update Article"]])
+
+
+def _drifted_fake():
+    f = Fake()
+    f.add_role("Agent", sorted(_agent_expected() | {CATALOGUE["Delete Issue"]}))
+    return f
+
+
+def test_role_update_repairs_drift() -> bool:
+    f = _drifted_fake()
+    p = run(f)
+    agent = next(r for r in f.roles.values() if r["name"] == "Agent")
+    ok = p.returncode == 0 and set(agent["perms"]) == _agent_expected() and "update" in p.stdout
+    return _report(ok, f"an existing Agent role carrying Delete Issue is updated back to the expected set (rc={p.returncode})")
+
+
+def test_unpersisted_writes_refused() -> bool:
+    ok, seen = True, {}
+    for kind in ("members", "team", "assign"):
+        p = run(Fake(drop_writes={kind}))
+        seen[kind] = p.returncode
+        ok = ok and p.returncode == 2 and "did not persist" in p.stdout
+    return _report(ok, f"a membership/team/assignment write that answers 200 but does not persist -> exit 2 (rc={seen})")
+
+
+def test_mutant_no_type_on_update_reds() -> bool:
+    m = _mutant('[{"id": k, "$type": "Permission"} for k in keys]', '[{"id": k} for k in keys]')
+    if m is None:
+        return _report(False, "mutant anchor for perm_body $type not found in script")
+    f = _drifted_fake()
+    p = run(f, script=m)
+    agent = next(r for r in f.roles.values() if r["name"] == "Agent")
+    return _report(p.returncode == 2 and not agent["perms"], f"no-$type mutant wipes the role on update and the read-back refuses it (rc={p.returncode})")
+
+
+def test_mutant_no_closure_reds() -> bool:
+    m = _mutant("expect = closure(want, implied)", "expect = set(want)")
+    if m is None:
+        return _report(False, "mutant anchor for the implied-permission closure not found in script")
+    p = run(Fake(), script=m)
+    return _report(p.returncode == 2, f"comparing against the bare list instead of the closure reds on read-back (rc={p.returncode})")
+
+
+def test_mutant_remove_by_name_reds() -> bool:
+    # The live bug class: comparing config display names with API keys never
+    # matches, so `remove` silently keeps Delete Issue on the Agent role.
+    m = _mutant('remove = {cat[n] for n in spec.get("remove", [])}', 'remove = set(spec.get("remove", []))')
+    if m is None:
+        return _report(False, "mutant anchor for the remove-list translation not found in script")
+    f = Fake()
+    p = run(f, script=m)
+    agent = next((r for r in f.roles.values() if r["name"] == "Agent"), {"perms": []})
+    # Killed twice over: the remove-still-present check refuses (exit 2), and had
+    # it not, test_first_run_posts_expected's no-Delete assertions would red.
+    ok = p.returncode == 2 and CATALOGUE["Delete Issue"] not in agent["perms"] and "Delete Issue" in p.stdout
+    return _report(ok, f"names-as-keys mutant never ships Delete Issue on Agent: the run refuses (rc={p.returncode})")
 
 
 def main() -> int:

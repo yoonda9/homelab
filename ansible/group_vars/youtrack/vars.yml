@@ -9,7 +9,7 @@
 youtrack_bootstrap:
   backup: { cron: "0 0 2 * * ?", keep: 7, format: TAR_GZ }
   groups:
-    humans: { members: [david] }
+    humans: { members: [yoonda] }
     agents: { members: [agent] }
   roles:
     Agent:
