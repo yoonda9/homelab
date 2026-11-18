@@ -338,3 +338,12 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 - DONE: b7e7 (Step 6 perm-token-repo-guard) closed. Critic independently re-ran: token_guard PASS 3/3; planted `perm:abc` in an untracked docs file reds it, removal restores PASS 3/3; runbook_shape 13/13; tree clean.
 - Wording divergence (accepted): plan says runbook_shape pins it, but the separate Step-5 token guard script covers the substance (repo-wide scan, mutation proof).
 - Remaining ready code rows: c5f1 (gitlab rotation), 3c93 (upgrade/restore/firewall), 60de (add second person); 008b unblocks after 3c93+60de. Gates 48d2, bcf4, 1484 stay operator-only. Advancing.
+
+## Queue master note (queue.advance after perm-token-repo-guard b7e7 closed)
+- Step 6 code wave closed: 95de and b7e7 both closed. Step 6 stays current: its gate mint-agent-token-mcp-demo (10bb) is still open, blocked by bcf4, and operator-only.
+- Ready code rows, per `ralph tools task ready --all`: c5f1 (Step 7 runbook-gitlab-rotation), 3c93 (Step 9 runbook-upgrade-restore-firewall-rollback), 60de (Step 9 runbook-add-second-person). 008b stays blocked until 3c93 and 60de close.
+- Published tasks.ready for task-1794967630-c5f1 first, since Step 7 precedes Step 9 in plan.md. 3c93 and 60de follow.
+
+## Finalizer note (review.passed: runbook-gitlab-rotation, commit b7c6cac)
+- DONE: c5f1 (Step 7 runbook-gitlab-rotation) closed. Critic re-ran guard 14/14 PASS; diff docs+guard only; both rotations, Import commits, 40-failure note, measured-path-stays-assumption and persistence pinned; ordering pins on both rotations; no assertions weakened.
+- Remaining ready code rows: 3c93 (upgrade/restore/firewall rollback), 60de (add second person); 008b unblocks after both. Gates 48d2, bcf4, 1484 stay operator-only (8f94 now waits only on 48d2 and bcf4). Advancing.
