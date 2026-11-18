@@ -158,3 +158,22 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 - D4 in wizard state: /api/config -> 404 (InstallerServletDispatcher). D11: one configure call accepted, identical conf; the fresh-install wizard ignores disable.configuration.wizard.on.upgrade.
 - Filed from the measurements: configure-single-call (task-1794963059-f986, P3, ready) and jvm-option-removal (task-1794963059-59ac, P3, blocked by f986). Both are deploy-independent code rows. For Step 9's runbook-upgrade row: make the newer-pin refusal point at docs/runbooks/youtrack.md#upgrade (the plan's demo expects a runbook pointer; today it names only the -e flag).
 - Next: plan Step 3 (⛔ Traefik route on CT 111, split DNS, wizard through the hostname). Its live parts touch CT 111 and are operator-gated.
+
+## Finalizer note (review.passed, configure-single-call 84d9bb6)
+- DONE: configure-single-call (task-1794963059-f986) — commit 84d9bb6, review.passed (single docker run configure, D11 switch gone repo-wide apart from the guard's own absence pin, stamp string unchanged, guard 14/14 PASS). Task closed.
+- Next ready: jvm-option-removal (task-1794963059-59ac, P3), now unblocked; gate 1286 (Step 3) is blocked by it. Runner-check-baseline (8d03) stays held per "Proof first".
+
+## Finalizer note (review.passed, jvm-option-removal 4db31de)
+- DONE: jvm-option-removal (task-1794963059-59ac) — commit 4db31de, review.passed (jvmoptions removed between stop and configure under the same guard; role_shape 15/15, upgrade_guard 17/17; mutant absent->present reds; failed configure leaves no file so it re-runs). Not run live; ansible-lint unavailable (no vault pw). Task closed.
+- Next: gate 1286 (Step 3: Traefik route on CT 111, split DNS, wizard through hostname) is unblocked but operator-gated; 8d03 stays held per "Proof first". Advancing so the queue master can route or park.
+
+## Queue master note (queue.advance after jvm-option-removal 4db31de)
+- Step 2 is complete; Step 3 is the current step. Its wave is one row, gate-ct111-route-dns-wizard (task-1794963788-1286, P4, blocked only by 59ac, now closed). `ralph tools task ready --all` lists it.
+- Published tasks.ready for task-1794963788-1286. Code (docker_host) lands with the row; the live CT 111 route, split DNS and wizard stay operator-gated.
+- runner-check-baseline (task-1794961839-8d03, P4) also shows as ready under --all. It is a Step 8 prerequisite and is not the current step's wave, so it is not published here.
+
+## Finalizer note (review.passed, gate-ct111 code half; PARKED)
+- DONE (code half): Traefik route + guard, commit e62ba7c, review.passed (youtrack-headers SAMEORIGIN, allowlist on both routers, internal_services += youtrack, public_services untouched; shape test OK; backend url == tofu 192.168.1.112:8080). Task task-1794963788-1286 stays OPEN: its live half is operator-gated.
+- Blocked on the operator: play-traefik/docker_host on CT 111 (live route), split DNS (C4a), first-run wizard through the hostname (C5), D4/D7/D8 measurements. Not run by the loop; no live host touched.
+- Held per plan "Proof first": runner-check-baseline (task-1794961839-8d03, Step 8 prereq) and Steps 4-9 until Step 3's live check passes.
+- Resume: operator runs the 1286 gate and closes it (results under Verification Notes), then `ralph run --continue`; plan Step 4.
