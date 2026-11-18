@@ -212,3 +212,12 @@ Mutation proof (snapshots restored with /bin/cp -f), FAIL lines:
 ## Finalizer note (review.passed, runner-check-baseline)
 - DONE: runner-check-baseline (task-1794961839-8d03), commit 6288023: play-runner takes *ARGS, GPG key fetch skipped when present; 36/36 tests re-run, `just play-runner --check --diff` renders ARGS passthrough. Live VM 120 --check is operator-only and unverified. Task closed.
 - Remaining: gate 1286 (operator, open); gate-cloudflare-oidc-monitors (48d2) blocked by 1286. Unstarted: design-rev-no-tailnet-path (DEC-004, cut first), then deploy-independent rows of Steps 5-7. Advancing for the queue master.
+
+## Queue master note (queue.advance after runner-check-baseline 8d03)
+- Ready set was gate 1286 only (operator-only, untouched, still open). 48d2 blocked by 1286.
+- Filed the DEC-004 row the operator named as next: design-rev-no-tailnet-path (task-1794965378-01d5, P2, key code-assist:youtrack-server:step-04:design-rev-no-tailnet-path). Scope is the operator note above; no strategy change.
+- Published tasks.ready for task-1794965378-01d5. Step 5+ rows wait behind it per the operator note.
+
+## Finalizer note (review.passed, design-rev-no-tailnet-path)
+- DONE: design-rev-no-tailnet-path (task-1794965378-01d5), commit 2dfc8ed: DEC-004 applied to design R2.2/C4a/C4b/diagram/4.9, plan Step 3/X1, runbook; guard pins flipped to absent (not deleted); runbook shape 11/11, 3 mutants red. Task closed.
+- Remaining: dec004-residual-tailnet-claims (task-1794965518-612f, P3, ready: X2/X3/R5.4/Steps 4-6, design 306/401/604/611/668, summary.md); gate 1286 (operator); 48d2 blocked by 1286. Advancing for the queue master.
