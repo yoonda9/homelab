@@ -94,13 +94,13 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
 
 ### 2.3 Identity
 - **R3.1** Human sign-in uses YouTrack's **OIDC auth module**, pointed at a Cloudflare Access **OIDC SaaS app** whose policy names the same human emails as R2.1.
-  - OIDC *User creation* is **off**. Human accounts are pre-created (the operator's now, the second person's if they join) and matched on `email` ("YouTrack uses the email address to determine whether the user has an existing account"). The module's *Email verified* mapping uses the claim Cloudflare actually sends.
-  - The human accounts get a random, discarded Hub password, so the Hub password form is no route around Cloudflare MFA.
+  - OIDC *User creation* is **off**. Human accounts are pre-created (the operator's is the `yoonda` admin from C5, DEC-008; the second person's if they join) and matched on `email` ("YouTrack uses the email address to determine whether the user has an existing account"). The module's *Email verified* mapping uses the claim Cloudflare actually sends.
+  - The second person's account gets a random, discarded Hub password. The operator's account is the `yoonda` admin (DEC-008): its Hub password form stays open to the LAN and tailnet but is guarded by a strong password, TOTP and throttling.
   - YouTrack asks for its own second factor only on password logins, so the humans are **not** in a "2FA Required" group.
 
   [Q5, revised]
 - **R3.2** Fallback, if the Zero Trust Free plan lacks OIDC SaaS apps: YouTrack's Google auth module, limited to the human emails. [Q5]
-- **R3.3** **Break-glass** is a local admin with a **non-default login name** (wizard "Create Admin Username"), a strong password and TOTP. Its login, password and recovery codes are in the vault.
+- **R3.3** **Break-glass** is the wizard admin `yoonda` (display name David; DEC-008), which is also the operator's daily OIDC login: a strong password, TOTP and Hub login throttling. Its login, password and recovery codes are in the vault.
   - Hub self-registration off, guest off, login throttling enabled (`-J-Djetbrains.hub.auth.login.throttling.enabled=true` plus the UI toggle).
   - The `agents` group requires 2FA (permanent tokens still work).
   - The runbook covers reaching YouTrack with Cloudflare down (the LAN hosts entry pointing at `.111`).
@@ -258,7 +258,7 @@ sequenceDiagram
   Y->>C: token + JWKS (VM 112 internet egress)
   Y->>Y: match email to a pre-created account (User creation off)
   Y-->>U: session
-  Note over Y: break-glass: non-default admin login + TOTP via the Hub form (throttled)
+  Note over Y: break-glass: the yoonda admin login + TOTP via the Hub form (throttled)
 ```
 
 ### 3.3 Component map: repo → hosts
@@ -421,8 +421,8 @@ A sixth task, `health.yml` (backup-health metric), is deferred (Appendix G).
 | ~~C4a~~ | — | Dropped (DEC-004): split DNS to `192.168.1.111` stays dropped; LAN uses a hosts entry. |
 | C4c | CT 111 (docker_host) + Tailscale admin + Hub | Tailscale container `youtrack` (userspace networking, persistent state volume, tagged auth key from the vault) serving `https://youtrack.taile69cf7.ts.net` to Traefik's youtrack route, whose rule gains that Host (DEC-007). Hub lists the URL as a service URL; C2 gains it as a second redirect URL. The `youtrack-headers` and `internal-allowlist` middlewares stay on the route. |
 | C4b | Tailscale admin | Returns as D15 (DEC-007): the tailnet ACL/grant for the youtrack node, so a tailnet member (including the second person, if they join) reaches only that node. |
-| C5 | YouTrack wizard + admin | Through `https://youtrack.yoonnation.com`: confirm the base URL; **Create Admin Username** (non-default; login, password and TOTP recovery codes to the vault); guest **off**; statistics **off**; **Free Plan**; enrol TOTP. Then check that *Update Info* shows the update check on, and that JetBrains AI is off. |
-| C6 | YouTrack admin | OIDC module (C2 values, attribute mapping incl. email-verified, *User creation* **off**). Hub registration **off**, throttling **on**, email verification **off**, SMTP left **disabled**. Create the operator's human account (email = the Access email, random discarded password). The second person's is created by §4.9 item 6 if they join. Set "2FA Required" on `agents` only. |
+| C5 | YouTrack wizard + admin | Through `https://youtrack.yoonnation.com`: confirm the base URL; **Create Admin Username** `yoonda` (display name David, email = the Access email so the first OIDC login links to it; login, password and TOTP recovery codes to the vault); guest **off**; statistics **off**; **Free Plan**; enrol TOTP. Then check that *Update Info* shows the update check on, and that JetBrains AI is off. |
+| C6 | YouTrack admin | OIDC module (C2 values, attribute mapping incl. email-verified, *User creation* **off**). Hub registration **off**, throttling **on**, email verification **off**, SMTP left **disabled**. No separate human account: `yoonda` from C5 is the operator's (DEC-008). The second person's is created by §4.9 item 6 if they join. Set "2FA Required" on `agents` only. |
 | C7 | YouTrack admin | Mint per-client `agent` tokens and put them straight into each client's secret store. The runbook's register holds names only. |
 | C8 | GitLab.com + YouTrack | PAT for the operator. VCS integration LUMO ↔ `lumologic/lumologic` (attach-only, branch refs on). Read the webhook URL. Add the C3 headers to the hook. Run *Import commits* once. Link integration on the project or group. |
 | C9 | PVE | **Deferred** (Appendix G): the vzdump storage, job and hookscript. |
@@ -444,13 +444,13 @@ A sixth task, `health.yml` (backup-health metric), is deferred (Appendix G).
 6. Add a project. **Add the second person** (run only if they join, at any time, before or after go-live):
    1. their email in the C1 and C2 Allow policies
    2. (if they join the tailnet) an invite plus the C4b grant limited to the youtrack node
-   3. their YouTrack account (C6 pattern: Access email, random discarded password)
+   3. their YouTrack account (Access email, random discarded password)
    4. their login added to the bootstrap `humans` list, then an operator-run `just yt-bootstrap`
    5. the phone app off-LAN through Access
    6. verify their OIDC login on the LAN and off-LAN
 
-   Seats go from 3 to 4.
-7. Break-glass: Cloudflare down → the hosts entry `youtrack.yoonnation.com → 192.168.1.111` on a LAN machine, then the admin + TOTP form.
+   Seats go from 2 to 3.
+7. Break-glass: Cloudflare down → the hosts entry `youtrack.yoonnation.com → 192.168.1.111` on a LAN machine, then the `yoonda` admin + TOTP form.
 8. Firewall rollback: **stop YouTrack first**, then stage 0.
 9. Troubleshooting:
    - webhook auto-disabled (40 failures) → *Import commits* + re-enable
@@ -531,12 +531,12 @@ One space after each colon: the gate's `yaml[colons]` rule rejects aligned value
   - every user's credentials
 
   Archives stay 13001-owned on VM 112. A by-hand copy taken off the VM before a risky change goes into a root-only location and is deleted afterwards (vzdump and drill handling: Appendix G). A suspected archive exposure triggers PAT and OIDC-secret rotation (runbook §5).
-- **Vault** (`group_vars/all/vault.yml`): the break-glass admin's login, password and TOTP recovery codes. They aren't rendered anywhere. There's no agent password and no monitoring token.
+- **Vault** (`group_vars/all/vault.yml`): the admin `yoonda`'s login, password and TOTP recovery codes. They aren't rendered anywhere. There's no agent password and no monitoring token.
 - **Never stored:** the bootstrap admin token (a session token, deleted after use), the `agent` password.
 - **Held only in their consoles or client secret stores:** the GitLab PAT, the Cloudflare OIDC secret and service token, agent tokens.
 
 ### 5.6 YouTrack objects and seats
-- **Seats:** break-glass admin, the operator, `agent` = **3 of 10**; 4 if the second person joins.
+- **Seats:** `yoonda` (operator and break-glass admin) and `agent` = **2 of 10**; 3 if the second person joins. `humans` has 1 member (2).
 - **Groups:** `humans` (1, or 2 if the second person joins), `agents` (1).
 - **Projects:** HOMELAB, LUMO (team `humans`).
 - **Boards:** "HOMELAB Epics", "LUMO Epics".
@@ -702,7 +702,7 @@ Four fresh-context reviewers. Every finding below was verified against the files
 | Traceability, security, fact-check | Heartbeat alerts about 52 h late; Uptime-Kuma retries delay DOWN | 10-min keyword poll, Retries 0, ≤ 27 h (R7.4) |
 | Traceability, fact-check, security | Configure stamp outside `conf/` survives a restore; a stopped container looks converged | Stamp inside `conf/` + jvmoptions check; `State.Running` (§4.4) |
 | Security | Secrets reach: the DB holds the PAT and OIDC secret; the ACL; laptop copies; the token exported by mise; the agent password printed; the token in shell history | §5.5 corrected; no ACL; streamed copies; session token entered per run; discarded agent password; secret-store MCP config (R8.3, R5.1, R5.4) |
-| Security | Hub password form bypasses Cloudflare MFA; break-glass lockout | Humans get discarded passwords; non-default admin login; `agents` 2FA Required; throttling scope in §8 D |
+| Security | Hub password form bypasses Cloudflare MFA; break-glass lockout | The second person gets a discarded password; one admin account `yoonda` with TOTP + throttling (DEC-008); `agents` 2FA Required; throttling scope in §8 D |
 | Security | Firewall rollback exposes YouTrack; link-local missing | The rollback runbook stops YouTrack first; `169.254/16` DROP (R2.6) |
 | Security | Tailnet access may give the second person more than YouTrack | No subnet route: the ts.net node is the only tailnet path, limited by the D15 grant (R2.2, DEC-007) |
 | Security | needrestart can restart dockerd | `vm_harden_needrestart_exclude` (§4.3) |
@@ -726,6 +726,7 @@ Four fresh-context reviewers. Every finding below was verified against the files
 | Fact-check | Swimlanes likely writable; "no template" means default settings | §4.6 steps 6, 8; §8 D9 |
 | User (rev 3) | "Actually, let's defer backups". Follow-ups: keep YouTrack's built-in daily backup; go-live may happen without the deferred work | R7.1 stays. R7.2–R7.4, the drill (§4.7a), C9, the backup monitors in C10, the 9100 rule, `health.yml` and the drill tofu, inventory, recipe and tests move to Appendix G. X5 becomes L0-only. §3.4, §6 and §8 E are updated |
 | User (after review) | "Second person may never join — don't block on it, simply plan for it" | No step, exit criterion or go-live condition depends on them. Policies, group and seats are sized to take them later. Onboarding is the guarded runbook procedure §4.9 item 6 (§1, R2.1, R2.2, R3.1, §2.10, C1, C2, C6, §5.4, §5.6) |
+| User (DEC-008, 2026-11-18) | One account for the operator instead of an obscure-named admin plus a separate human | `yoonda` is the wizard admin, daily OIDC login and break-glass (strong password + TOTP + throttling); accepted cost: the everyday session is full admin. Seats 2 of 10. |
 
 ### G. Deferred: backup phase (designed, not scheduled)
 The user deferred backups after review (2026-11-17): "Actually, let's defer backups". YouTrack's built-in daily archive (R7.1) stays in scope. Everything below is kept as designed at revision 2, so a later backup phase can pick it up as a plan of its own. None of it is a go-live condition.

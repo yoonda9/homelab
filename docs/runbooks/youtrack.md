@@ -49,8 +49,9 @@ Operator-run, in this order:
    ```
 
 7. C5: from that LAN machine open `https://youtrack.yoonnation.com` and run the wizard. Confirm the
-   base URL; create a non-default admin username (login, password and TOTP
-   recovery codes go to the vault); guest off; statistics off; Free Plan
+   base URL; create the admin account `yoonda` (display name David, email = the
+   operator's Access email; login, password and TOTP recovery codes go to the
+   vault; DEC-008); guest off; statistics off; Free Plan
    before any user exists; enrol TOTP. Then check that *Update Info* shows the
    update check on and that JetBrains AI is off.
 8. Identity (next subsection), then the REST bootstrap (the Bootstrap subsection below).
@@ -84,8 +85,9 @@ exist yet cannot protect anything, and a tunnel route without it is open.
    emails.
 5. C6: in YouTrack add the OIDC module with those values (attribute mapping
    including email-verified, *User creation* off). Registration off, throttling
-   on, email verification off, SMTP left disabled. Create the operator's human
-   account (email = the Access email, random discarded password). "2FA
+   on, email verification off, SMTP left disabled. The operator's account is `yoonda`
+   from C5 (DEC-008): no separate human account, and the first OIDC login
+   matches on its email (D2). "2FA
    Required" applies to the `agents` group only; set it after the Step 5
    bootstrap has created that group.
 6. C10: in Uptime-Kuma add the liveness monitor on
@@ -342,7 +344,7 @@ procedure; it never runs it.
 2. If they join the tailnet: invite them, then add the D15 grant of DEC-007,
    limited to the youtrack node, so they reach only that node and nothing
    else on the tailnet. Skip this step if they use only Cloudflare Access.
-3. Create their YouTrack account the way C6 made the operator's: email = their
+3. Create their YouTrack account: email = their
    Access email, a random discarded password. OIDC *User creation* stays off.
 4. Add their login to the bootstrap `humans` list, then run
    `just yt-bootstrap` (operator-run, with a minted session token, deleted
@@ -350,7 +352,7 @@ procedure; it never runs it.
 5. Set up the phone app off-LAN through Access.
 6. Verify their OIDC login on the LAN (hosts entry) and off-LAN.
 
-Seats go from 3 to 4 and `humans` from 1 member to 2.
+Seats go from 2 to 3 and `humans` from 1 member to 2.
 
 ## Break-glass
 
@@ -367,7 +369,7 @@ the hosts entry below, or from a tailnet device at
    ```
 
 2. Open `https://youtrack.yoonnation.com` and sign in with the admin username
-   and password from the vault (the non-default admin login made in C5), then the
+   and password from the vault (the yoonda admin made in C5, DEC-008), then the
    TOTP code. Use a recovery code if the authenticator is lost. The Hub login
    form is throttled, so do not retry fast; wait out the lockout.
 3. Fix the OIDC module or the Access app, then remove the hosts entry.

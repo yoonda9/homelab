@@ -25,7 +25,7 @@ Planning finished 2026-11-17 on branch `youtrack-eval`, using the Prompt-Driven 
   - Browsers come in through the Cloudflare tunnel + Access, which is enforced again at `cloudflared` (Protect with Access), so a deleted app fails closed.
   - Phones come in off-LAN through the Cloudflare tunnel + Access (the app's OIDC browser flow, measured in D6). Claude Code runs from a LAN machine that carries the hosts entry `192.168.1.111 youtrack.yoonnation.com`. There is no tailnet path (DEC-004).
   - GitLab.com webhooks get a single Service Auth path.
-- **Identity:** Cloudflare Access is YouTrack's OIDC identity provider. The humans have no usable Hub password. Break-glass is a non-default admin login with TOTP.
+- **Identity:** Cloudflare Access is YouTrack's OIDC identity provider. The operator has one account, the `yoonda` admin (DEC-008): daily OIDC login and break-glass, with strong password + TOTP. A second person would get a discarded Hub password.
 - **Work model:** HOMELAB and LUMO (Default template + an Epics board each). LUMO ↔ `lumologic/lumologic` (links + attach-only VCS, commits and MRs). HOMELAB has no VCS link, because its repo is on GitHub.
 - **Agents:** one `agent` bot (1 seat) with a no-delete role assigned directly on the projects (not via team membership), and a token per client from a secret store, over `/mcp` from a LAN machine (no `/mcp` Access app, R2.4).
 - **Operations:**
@@ -34,7 +34,7 @@ Planning finished 2026-11-17 on branch `youtrack-eval`, using the Prompt-Driven 
   - **Upgrades:** guarded by a `.deployed-image` stamp, with downgrades refused.
   - **In-app baseline:** a session-token, operator-run `just yt-bootstrap`.
   - No email (accepted risk).
-- **Seats:** 3 of 10 (4 if the second person joins).
+- **Seats:** 2 of 10 (3 if the second person joins).
 - **Second person: optional.** They may never join, and nothing waits on them. Every policy, group and grant takes them later without code changes, and their onboarding is the guarded runbook procedure "Add the second person".
 
 ## Implementation approach

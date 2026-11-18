@@ -158,7 +158,7 @@ This plan comes from [../design/detailed-design.md](../design/detailed-design.md
 - **C4a dropped (DEC-004):** no split DNS; the LAN machine carries the hosts entry `192.168.1.111 youtrack.yoonnation.com`.
 - **C4c (DEC-007):** the Tailscale container on CT 111 serving `youtrack.taile69cf7.ts.net`, with the Host rule on the youtrack router, lands as the gate row `gate-tsnet-node` (code with the gate; docker_host reaches CT 111 on any unrestricted play). Measures: Host preservation, the Hub URL list (D8), the tailnet ACL (D15).
 - **⛔ C5:**
-  - the wizard through the hostname: base URL, **non-default admin username** (login, password and TOTP recovery codes to the vault), guest off, statistics off, **Free Plan** before any user exists
+  - the wizard through the hostname: base URL, the **`yoonda` admin** (display name David, the Access email; login, password and TOTP recovery codes to the vault; DEC-008), guest off, statistics off, **Free Plan** before any user exists
   - TOTP for the admin
   - check that *Update Info* shows the update check on and that JetBrains AI is off
 
@@ -197,7 +197,7 @@ Mutation proof: `frameDeny: true` in `youtrack-headers`; `security-headers@file`
 - **⛔ C6:**
   - the OIDC module (email-verified mapping, *User creation* off)
   - registration off, throttling on, email verification off, SMTP disabled
-  - the operator's human account created (the Access email, random discarded password)
+  - no separate human account: `yoonda` from C5 is the operator's (DEC-008)
   - "2FA Required" on `agents` only (that group comes from Step 5; set it after Step 5's run if it doesn't exist yet)
 - **⛔ C10:**
   - the **Access-guard** monitor (expects a 30x to `cloudflareaccess.com`, no follow)
@@ -205,7 +205,7 @@ Mutation proof: `frameDeny: true` in `youtrack-headers`; `security-headers@file`
 - **Code:** the runbook sections "Identity", "Break-glass" (the hosts entry `youtrack.yoonnation.com → 192.168.1.111`, the admin + TOTP form, the fallback R3.2) and the Access-guard meaning.
 
 **Tests (first).** `test_youtrack_runbook_shape.py` pins:
-- the break-glass hosts-entry line and the admin + TOTP step
+- the break-glass hosts-entry line and the `yoonda` admin + TOTP step
 - the "Protect with Access" step and its ordering after app creation
 - the R3.2 fallback reference
 
@@ -229,7 +229,7 @@ Mutation proof on removed lines.
 **Objective.** `just yt-bootstrap` converges YouTrack's in-app baseline from the YAML in the repo. A second run changes nothing, and the bot can't gain delete rights through team membership.
 
 **Guidance.**
-- **YAML:** add the `youtrack_bootstrap:` block (§5.4) to `ansible/group_vars/youtrack/vars.yml`, with the operator's login from C6 (the list takes a second login later, unchanged code). One space after each colon.
+- **YAML:** add the `youtrack_bootstrap:` block (§5.4) to `ansible/group_vars/youtrack/vars.yml`, with the operator's login `yoonda` from C5 (the list takes a second login later, unchanged code). One space after each colon.
 - **`scripts/youtrack_bootstrap.py`** (§4.6, steps 1–9):
   - the token from `YOUTRACK_ADMIN_TOKEN` in that command's environment, or a hidden prompt; refuses empty or `CHANGEME`
   - a drift table, exit 0 or 2, `--dry-run`
@@ -263,7 +263,7 @@ Plus `test_justfile_shape.py` (the recipe, `*ARGS`, the `venv-sync` dependency) 
   - `Agent` is assigned on both projects, `Agent Directory` globally
   - the backup schedule reads `0 0 2 * * ?`, keep 7, TAR_GZ
 - **Measure §8 D10:** what role team membership grants.
-- **Seats:** 3 (4 if the second person later joins). Set C6's "2FA Required" on `agents` now, if it was deferred.
+- **Seats:** 2 (3 if the second person later joins). Set C6's "2FA Required" on `agents` now, if it was deferred.
 - **X5 (L0 only):** after the next 02:00, an archive exists in `/srv/youtrack/backups`. Record `sudo tar -tzf <archive> | head -50`, its file mode, and whether it's written atomically (watch a manual backup for a temp name + rename) (§8 D3).
 
 ---

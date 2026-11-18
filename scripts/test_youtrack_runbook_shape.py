@@ -140,6 +140,11 @@ def test_first_install_identity_route() -> bool:
         "C4a absent (split DNS stays dropped, DEC-004)": "C4a" not in _body() and "split dns" not in _body().lower() and "split-dns" not in _body().lower(),
         "C4c ts.net node present (DEC-007)": "C4c" in s and "youtrack.taile69cf7.ts.net" in s and "tailscale" in s.lower(),
     }
+    ident = _sub(s, "Identity")
+    c5 = re.search(r"^7\. C5:.*?(?=^8\. )", s, re.M | re.S)
+    c6 = re.search(r"^5\. C6:.*?(?=^6\. )", ident, re.M | re.S)
+    checks["C5 item names yoonda and the Access email (DEC-008)"] = bool(c5) and "yoonda" in c5.group(0) and "Access email" in c5.group(0)
+    checks["Identity C6 item has no discarded password (the operator has none)"] = bool(c6) and "discarded password" not in c6.group(0)
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"first install carries route, hosts entry, C5 then Identity in order, no C4a, C4c ts.net node named (missing: {bad})")
 
@@ -163,7 +168,8 @@ def test_break_glass_body() -> bool:
     s = _section(_body(), "Break-glass")
     checks = {
         "hosts entry line": re.search(r"^\s*192\.168\.1\.111 youtrack\.yoonnation\.com\s*$", s, re.M) is not None,
-        "admin + TOTP": re.search(r"vault \(the non-default admin login made in C5\)", s) is not None and "TOTP" in s,
+        "admin + TOTP": re.search(r"vault \(the yoonda admin made in C5", s) is not None and "TOTP" in s,
+        "non-default admin spelling gone from the whole runbook (DEC-008)": "non-default admin" not in _body(),
         "no C4a / split DNS (DEC-004 stays)": "C4a" not in s and "split" not in s.lower(),
         "ts.net path named as an alternative (DEC-007)": "youtrack.taile69cf7.ts.net" in s and "tailnet" in s.lower(),
         "Hub login throttled": re.search(r"Hub login\s+form is throttled", s) is not None,
@@ -280,9 +286,10 @@ def test_add_second_person_body() -> bool:
         and re.search(r"only the youtrack node|limited to the youtrack node", low) is not None,
         "tailnet step is conditional": re.search(r"if they join the tailnet", low) is not None,
         "account uses the Access email": "Access email" in s,
+        "no longer 'the way C6 made the operator's'": "the way C6 made" not in s,
         "bootstrap is operator-run": "just yt-bootstrap" in s and "operator-run" in low,
         "verifies LAN and off-LAN": "LAN" in s and "off-LAN" in s,
-        "seats 3 to 4": re.search(r"3\s+to\s+4", s) is not None,
+        "seats 2 to 3": re.search(r"2\s+to\s+3", s) is not None,
         "not a go-live condition": re.search(r"not a go-live condition", low) is not None,
         "run only if they join, before or after go-live": "only if" in low and "before or after go-live" in low,
     }
