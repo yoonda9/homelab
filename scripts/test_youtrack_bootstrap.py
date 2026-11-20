@@ -72,10 +72,19 @@ def perm_obj(key):
 
 
 class Fake:
-    def __init__(self, *, admin=True, humans=(OPERATOR,), agile_post_status=200, drop_role_perms=False, drop_writes=()):
+    def __init__(self, *, admin=True, humans=(OPERATOR,), agile_post_status=200, drop_role_perms=False, drop_writes=(),
+                 hub="ok", ringless_create=False, orphans=(), boards=()):
         self.ids = itertools.count(1)
         self.calls = []
         self.admin = admin
+        # Hub's view of the token on GET /hub/api/rest/users/me (measured 2026-11-19):
+        # "ok" = the caller; "401" = Hub refuses the token; "guest" = Hub answers
+        # 200 as guest, which it does for a call it cannot attribute.
+        self.hub = hub
+        # Live 2026-11-19: POST /api/users answered 200 while YouTrack's own
+        # forward to Hub got 401, leaving a user with ringId null (agent 2-2).
+        self.ringless_create = ringless_create
+        self.ring = {}      # user id -> Hub id (None: the user exists only in YouTrack)
         self.agile_post_status = agile_post_status
         self.drop_role_perms = drop_role_perms  # a role POST that answers 200 but keeps no permissions
         self.drop_writes = set(drop_writes)     # "members" / "team" / "assign": answer 200, keep nothing
@@ -91,14 +100,22 @@ class Fake:
         self.add_user("root")
         for h in humans:
             self.add_user(h)
+        for o in orphans:
+            self.add_user(o, ring=False)
         self.add_role("Contributor", [CATALOGUE[n] for n in CONTRIBUTOR_PERMS])
+        for b in boards:  # pre-existing boards: (name, project shortName, swimlane values on Type)
+            pid = self.projects.setdefault(b[1], {"id": self.nid("p"), "name": b[1]})["id"]
+            self.agiles.append({"id": self.nid("ag"), "name": b[0], "projects": [{"id": pid}],
+                                "swimlaneSettings": {"enabled": True, "field": {"name": "Type"},
+                                                     "values": [{"name": v} for v in b[2]]}})
 
     def nid(self, prefix):
         return f"{prefix}-{next(self.ids)}"
 
-    def add_user(self, login):
+    def add_user(self, login, ring=True):
         uid = self.nid("u")
         self.users[uid] = login
+        self.ring[uid] = f"hub-{uid}" if ring else None
         return uid
 
     def add_role(self, name, perms):
@@ -121,11 +138,20 @@ class Fake:
 
     def get(self, path, query):
         if path == "/api/users/me":
-            return 200, {"id": self.uid("root"), "login": "root"}
+            return 200, {"id": self.uid("root"), "login": "root", "ringId": self.ring[self.uid("root")]}
+        if path == "/hub/api/rest/users/me":
+            if self.hub == "401":
+                return 401, {"error": "invalid_token"}
+            if self.hub == "guest":
+                return 200, {"id": "hub-guest", "login": "guest"}
+            return 200, {"id": self.ring[self.uid("root")], "login": "root"}
         if path == "/api/admin/databaseBackup/settings":
             return (200, dict(self.backup)) if self.admin else (403, {"error": "forbidden"})
         if path == "/api/users":
-            return 200, [{"id": i, "login": lg} for i, lg in self.users.items()]
+            return 200, [{"id": i, "login": lg, "ringId": self.ring[i]} for i, lg in self.users.items()]
+        if path.startswith("/api/users/") and path.count("/") == 3:
+            uid = path.split("/")[3]
+            return (200, {"id": uid, "login": self.users[uid], "ringId": self.ring[uid]}) if uid in self.users else (404, {"error": path})
         if path == "/api/groups":
             return 200, [{"id": g["id"], "name": n, "users": [{"id": u, "login": self.users[u]} for u in g["users"]]}
                          for n, g in self.groups.items()]
@@ -181,7 +207,7 @@ class Fake:
             return 200, {"id": body["id"]}
         if path == "/api/users":
             self.created_users.append(body["login"])
-            return 200, {"id": self.add_user(body["login"])}
+            return 200, {"id": self.add_user(body["login"], ring=not self.ringless_create)}
         if path == "/api/roles" or path.startswith("/api/roles/"):
             # Permissions are referenced by id (= key). The live write shape is
             # unverified; the script's read-back is what catches a wrong one.
@@ -295,10 +321,10 @@ def test_first_run_posts_expected() -> bool:
         and set(f.groups) == {"humans", "agents"}
         and f.created_users == ["agent"]
         and {r["name"] for r in f.roles.values()} == {"Contributor", "Agent", "Agent Directory"}
-        and set(f.projects) == {"HOMELAB", "LUMO"}
-        and len(f.agiles) == 2
-        and len(f.assigned) == 3
-        and paths.count("/api/admin/projects") == 2
+        and set(f.projects) == {"LUMO"}
+        and len(f.agiles) == 1
+        and len(f.assigned) == 2
+        and paths.count("/api/admin/projects") == 1
     )
     agent = next((r for r in f.roles.values() if r["name"] == "Agent"), {"perms": []})
     k = CATALOGUE
@@ -384,7 +410,7 @@ def test_bad_token_refused_before_request() -> bool:
 def test_dry_run_no_writes() -> bool:
     f = Fake()
     p = run(f, "--dry-run")
-    ok = p.returncode == 0 and f.calls and all(c[0] == "GET" for c in f.calls) and "HOMELAB" in p.stdout and "create" in p.stdout
+    ok = p.returncode == 0 and f.calls and all(c[0] == "GET" for c in f.calls) and "LUMO" in p.stdout and "create" in p.stdout
     return _report(bool(ok), f"--dry-run lists the plan and sends only GETs (rc={p.returncode})")
 
 
@@ -529,6 +555,69 @@ def test_mutant_remove_by_name_reds() -> bool:
     # it not, test_first_run_posts_expected's no-Delete assertions would red.
     ok = p.returncode == 2 and CATALOGUE["Delete Issue"] not in agent["perms"] and "Delete Issue" in p.stdout
     return _report(ok, f"names-as-keys mutant never ships Delete Issue on Agent: the run refuses (rc={p.returncode})")
+
+
+def test_token_without_hub_scope_aborts() -> bool:
+    # Hub refuses the token outright (401), or answers as guest (200): either way
+    # YouTrack's forward of a user create would fail, so stop before any write.
+    ok, seen = True, {}
+    for mode in ("401", "guest"):
+        f = Fake(hub=mode)
+        p = run(f)
+        seen[mode] = (p.returncode, len(f.posts()))
+        ok = ok and p.returncode == 1 and not f.posts() and "YouTrack Administration" in p.stderr
+    return _report(ok, f"a token Hub does not attribute to the caller aborts before any write, naming the scope (rc, posts={seen})")
+
+
+def test_existing_user_without_hub_identity_refused() -> bool:
+    ok, seen = True, {}
+    for args in ((), ("--dry-run",)):
+        f = Fake(orphans=("agent",))
+        p = run(f, *args)
+        seen[args] = p.returncode
+        ok = ok and p.returncode == 2 and "Hub identity" in p.stdout and not f.created_users
+    return _report(ok, f"a managed user with ringId null is a refuse row, in a dry run too, and is not re-created (rc={seen})")
+
+
+def test_created_user_without_hub_identity_refused() -> bool:
+    f = Fake(ringless_create=True)
+    p = run(f)
+    reads = [c for c in f.calls if c[0] == "GET" and c[1] == f"/api/users/{f.uid('agent')}"]
+    ok = p.returncode == 2 and f.created_users == ["agent"] and "Hub identity" in p.stdout and reads
+    return _report(bool(ok), f"a create that answers 200 but leaves ringId null is read back and refused (rc={p.returncode})")
+
+
+def test_existing_epic_board_on_project_reused() -> bool:
+    f = Fake(boards=(("Lumologic Kanban Board", "LUMO", ("Epic",)),))
+    p = run(f)
+    board_posts = [c for c in f.posts() if c[1] == "/api/agiles"]
+    ok = p.returncode == 0 and not board_posts and len(f.agiles) == 1
+    return _report(ok, f"a differently named board on the project with Type: Epic swimlanes satisfies epics_board (rc={p.returncode}, board POSTs={len(board_posts)})")
+
+
+def test_existing_non_epic_board_not_reused() -> bool:
+    f = Fake(boards=(("Lumologic Kanban Board", "LUMO", ("Bug",)),))
+    p = run(f)
+    ok = p.returncode == 0 and [c for c in f.posts() if c[1] == "/api/agiles"] and len(f.agiles) == 2
+    return _report(bool(ok), f"a board on the project without Epic swimlanes does not count; the Epics board is created (rc={p.returncode})")
+
+
+def test_mutant_no_hub_check_reds() -> bool:
+    m = _mutant('hub = c.get("/hub/api/rest/users/me", "id,login")', 'hub = dict(me)')
+    if m is None:
+        return _report(False, "mutant anchor for the Hub identity check not found in script")
+    f = Fake(hub="401")
+    p = run(f, script=m)
+    return _report(p.returncode != 1 or bool(f.posts()), f"skipping the Hub check lets a Hub-less token write (rc={p.returncode}, posts={len(f.posts())})")
+
+
+def test_mutant_no_ring_check_reds() -> bool:
+    m = _mutant('ring = {u["login"]: u.get("ringId") for u in c.get("/api/users", "id,login,ringId")}',
+                'ring = {u["login"]: "x" for u in c.get("/api/users", "id,login,ringId")}')
+    if m is None:
+        return _report(False, "mutant anchor for the ringId map not found in script")
+    p = run(Fake(orphans=("agent",)), script=m)
+    return _report(p.returncode == 0, f"without the ringId check an orphan user passes as ok (rc={p.returncode})")
 
 
 def main() -> int:

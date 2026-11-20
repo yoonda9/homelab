@@ -213,6 +213,12 @@ def test_bootstrap_body() -> bool:
         "token never stored": re.search(r"mise\.local\.toml", s) is not None and "never" in low,
         "operator-only": "operator" in low,
         "mint precedes run precedes delete": _ordered(s, ("mint", "just yt-bootstrap\n", "delete the")),
+        # Measured 2026-11-19 (DEC-016): a YouTrack-only session token makes the
+        # agent create answer 200 with no Hub identity behind it.
+        "session token scopes include YouTrack Administration": "YouTrack Administration" in s,
+        # Measured 2026-11-19 (DEC-017): 2FA Required on agents strips the bot to
+        # profile-updateSelf; it can never enroll a second factor.
+        "no step sets 2FA Required on agents": re.search(r'[Ss]et "2FA Required" on `agents`', s) is None,
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"bootstrap section covers mint -> run -> delete the token (missing: {bad})")
@@ -240,6 +246,11 @@ def test_agent_access_body() -> bool:
         "secret store cleared on revoke": re.search(r"remove .{0,60}secret store|delete .{0,60}secret store", low, re.S) is not None,
         "delete probe expects 403": "403" in s and "delete probe" in low,
         "agent is the identity": "`agent`" in s,
+        # Measured 2026-11-19 (DEC-017): a token scoped to YouTrack alone resolves
+        # none of agent's role permissions; the MCP server answers 403.
+        "agent token scopes: YouTrack and YouTrack Administration": "YouTrack Administration" in s,
+        "agents never require 2FA": re.search(r"`agents`.{0,120}(never|must not).{0,60}2FA|2FA.{0,120}never.{0,60}`agents`", s, re.S) is not None,
+        "register row for the first client": re.search(r"^\|\s*`claude-fab-2026-11`\s*\|", s, re.M) is not None,
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"agent access covers config form, register by name, revoke then mint (missing: {bad})")

@@ -18,7 +18,13 @@ import tempfile
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-PERM = re.compile(r"perm:[A-Za-z0-9_\-]{3,}")
+# perm: is the older form; 2026.2 mints perm-<base64>.<base64>.<id> (measured
+# 2026-11-19). The hyphen form needs its dotted three-part shape, so slugs such
+# as the task key "perm-token-repo-guard" stay green.
+PERM = re.compile(
+    r"perm:[A-Za-z0-9_\-]{3,}"
+    r"|perm-[A-Za-z0-9+/=_\-]{2,}\.[A-Za-z0-9+/=_\-]{2,}\.[A-Za-z0-9_\-]{3,}"
+)
 ASSIGN = re.compile(r"""YOUTRACK_ADMIN_TOKEN["']?\s*[=:]\s*["']?[^\s"'$<{(`….]""")
 # (file, literal): the bootstrap test's fake fixture, and the plan's own mutation-proof prose.
 ALLOWED_PERM = {
@@ -94,6 +100,7 @@ def test_guard_reds_on_plants() -> bool:
     name = "YOUTRACK_ADMIN" + "_TOKEN"
     plants = {
         "perm literal": ("notes.md", f"token {perm}\n"),
+        "perm- literal (2026.2 form)": ("notes.md", "token pe" + "rm-YWdlbnQ=.MjQtNA==.AbCdEf0123456789\n"),
         "env assignment": ("run.sh", f"{name}=hunter2 just yt-bootstrap\n"),
         "yaml assignment": ("vars.yml", f"{name}: hunter2\n"),
         "mise example": ("mise.local.toml.example", f'[env]\n{name} = "$X"\n'),
@@ -103,6 +110,7 @@ def test_guard_reds_on_plants() -> bool:
         "placeholder": ("run.sh", f"{name}=$(read -s) just yt-bootstrap\n"),
         "ellipsis": ("a.md", "Authorization: Bearer pe" + "rm:…\n"),
         "env lookup": ("a.py", f'os.environ.get("{name}")\n'),
+        "task slug": ("a.md", "step-06:pe" + "rm-token-repo-guard\n"),
     }
     failing = []
     for label, (fname, body) in plants.items():

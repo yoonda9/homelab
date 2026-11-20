@@ -21,9 +21,11 @@ youtrack_bootstrap:
       permissions: [Read User Basic]
   users:
     agent: { full_name: "Agent (bot)" }
+  # LUMO only (DEC-015, 2026-11-19): the operator deleted HOMELAB and rebuilt
+  # LUMO from the kanban template. Its "Lumologic Kanban Board" already has
+  # Type: Epic swimlanes, which satisfies epics_board.
   projects:
-    HOMELAB: { name: Homelab, team: [humans], epics_board: true }
     LUMO: { name: Lumologic, team: [humans], epics_board: true }
   assignments:
-    - { role: Agent, group: agents, projects: [HOMELAB, LUMO] }
+    - { role: Agent, group: agents, projects: [LUMO] }
     - { role: Agent Directory, group: agents, global: true }

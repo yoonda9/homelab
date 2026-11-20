@@ -133,6 +133,9 @@ def closure(keys, implied):
     return out
 
 
+HUB_SCOPE = "the token needs the YouTrack Administration scope as well as YouTrack (mint a new session token)"
+
+
 def step_admin(c, rows):
     me = c.get("/api/users/me", "id,login")
     try:
@@ -141,7 +144,21 @@ def step_admin(c, rows):
         if e.status in (401, 403):
             raise Abort(f"token is not an admin token (HTTP {e.status} on admin settings)") from None
         raise
-    rows.add("admin token", "admin", me.get("login"), "ok")
+    # POST /api/users makes YouTrack forward the create to Hub with THIS token.
+    # Without the YouTrack Administration scope Hub answers 401, yet YouTrack
+    # still answers 200 and keeps a user with no Hub identity (ringId null) that
+    # can never sign in or hold a token (measured 2026-11-19: agent 2-2). Hub
+    # answers a call it cannot attribute as guest with 200, so compare logins
+    # rather than trusting the status.
+    try:
+        hub = c.get("/hub/api/rest/users/me", "id,login")
+    except ApiError as e:
+        if e.status in (401, 403):
+            raise Abort(f"Hub refused the token (HTTP {e.status}): {HUB_SCOPE}") from None
+        raise
+    if hub.get("login") != me.get("login"):
+        raise Abort(f"Hub sees this token as {hub.get('login')!r}, not {me.get('login')!r}: {HUB_SCOPE}")
+    rows.add("admin token", "admin, reaches Hub", me.get("login"), "ok")
     return me
 
 
@@ -255,13 +272,23 @@ def step_roles(c, cfg, rows):
     return out
 
 
+NO_HUB = "refuse: no Hub identity, so it cannot sign in or hold a token; delete it in Administration > Users (the script never deletes) and re-run"
+
+
 def step_users(c, cfg, groups, users, rows):
+    # ringId is the user's Hub id; null means the user exists only in YouTrack.
+    ring = {u["login"]: u.get("ringId") for u in c.get("/api/users", "id,login,ringId")}
     for login, spec in cfg.get("users", {}).items():
         if login not in users:
             # Random, sent once, never printed or stored: the account is used through tokens only.
             made = c.write("/api/users", {"login": login, "fullName": spec["full_name"], "password": secrets.token_urlsafe(24)})
             users[login] = made.get("id")
+            if users[login] and not c.get(f"/api/users/{users[login]}", "id,login,ringId").get("ringId"):
+                rows.add(f"user {login}", "created with a Hub identity", "created, ringId null", NO_HUB)
+                continue
             rows.add(f"user {login}", "exists", "absent", "create")
+        elif not ring.get(login):
+            rows.add(f"user {login}", "exists with a Hub identity", "exists, ringId null", NO_HUB)
         else:
             rows.add(f"user {login}", "exists", "exists", "ok")
     for gname, spec in cfg["groups"].items():
@@ -365,6 +392,11 @@ def step_verify(c, cfg, rows):
         rows.add("verify read-back", "all memberships, teams, assignments", "present", "ok")
 
 
+def epic_lanes(board):
+    sw = board.get("swimlaneSettings") or {}
+    return bool(sw.get("enabled")) and (sw.get("field") or {}).get("name") == "Type" and "Epic" in [v["name"] for v in sw.get("values", [])]
+
+
 def step_boards(c, cfg, projs, rows):
     boards = c.get("/api/agiles", "id,name,projects(id,shortName),swimlaneSettings(enabled,field(name),values(name))")
     # The swimlane field is a CustomFilterField referenced by id, and its id is
@@ -375,11 +407,17 @@ def step_boards(c, cfg, projs, rows):
         if not spec.get("epics_board"):
             continue
         name = f"{short} Epics"
-        have = next((b for b in boards if b.get("name") == name), None)
         label = f"board {name}"
+        # Any board on the project with Type: Epic swimlanes counts (LUMO's kanban
+        # template board has them, measured 2026-11-19), so none is duplicated.
+        other = next((b for b in boards if b.get("name") != name and epic_lanes(b)
+                      and short in [p.get("shortName") for p in b.get("projects") or []]), None)
+        if other is not None:
+            rows.add(label, "Epic swimlanes", f"on {other.get('name')}", "ok")
+            continue
+        have = next((b for b in boards if b.get("name") == name), None)
         if have is not None:
-            sw = have.get("swimlaneSettings") or {}
-            good = sw.get("enabled") and (sw.get("field") or {}).get("name") == "Type" and "Epic" in [v["name"] for v in sw.get("values", [])]
+            good = epic_lanes(have)
             rows.add(label, "Epic swimlanes", "ok" if good else "swimlanes not on Type: Epic", "ok" if good else "UI checklist")
             continue
         if type_id is None:

@@ -71,19 +71,21 @@ def test_directory_role_and_user() -> bool:
 
 def test_projects_never_team_agents() -> bool:
     p = _block().get("projects") or {}
-    ok = set(p) == {"HOMELAB", "LUMO"} and all(
+    # LUMO only (DEC-015, 2026-11-19): the operator deleted HOMELAB and rebuilt
+    # LUMO from the kanban template; the config follows the live server.
+    ok = set(p) == {"LUMO"} and all(
         v.get("team") == ["humans"] and v.get("epics_board") is True for v in p.values()
     )
-    ok = ok and (p.get("HOMELAB") or {}).get("name") == "Homelab" and (p.get("LUMO") or {}).get("name") == "Lumologic"
-    return _report(ok, "HOMELAB and LUMO: team is humans only (never agents), Epics board on")
+    ok = ok and (p.get("LUMO") or {}).get("name") == "Lumologic"
+    return _report(ok, "LUMO only (DEC-015): team is humans only (never agents), Epics board on")
 
 
 def test_assignments() -> bool:
     want = [
-        {"role": "Agent", "group": "agents", "projects": ["HOMELAB", "LUMO"]},
+        {"role": "Agent", "group": "agents", "projects": ["LUMO"]},
         {"role": "Agent Directory", "group": "agents", "global": True},
     ]
-    return _report(_block().get("assignments") == want, "assignments: Agent on both projects, Agent Directory global")
+    return _report(_block().get("assignments") == want, "assignments: Agent on LUMO, Agent Directory global")
 
 
 def test_one_space_after_colon() -> bool:

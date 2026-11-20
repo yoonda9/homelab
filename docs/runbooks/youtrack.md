@@ -101,9 +101,11 @@ exist yet cannot protect anything, and a tunnel route without it is open.
    including email-verified, *User creation* off). Registration off, throttling
    on, email verification off, SMTP left disabled. The operator's account is `yoonda`
    from C5 (DEC-008): no separate human account, and the first OIDC login
-   matches on its email (D2). "2FA
-   Required" applies to the `agents` group only; set it after the Step 5
-   bootstrap has created that group.
+   matches on its email (D2). Set "2FA Required" on no group: `yoonda`
+   enrolled TOTP in C5, and `agents` must never require 2FA. A required but
+   unenrolled second factor strips `agent` to `profile-updateSelf`, and a bot
+   that signs in only with tokens can never enrol one (measured 2026-11-19,
+   DEC-017).
 6. C10: in Uptime-Kuma add the liveness monitor on
    `http://192.168.1.112:8080/` and the Access-guard monitor on
    `https://youtrack.yoonnation.com/` (expects a 30x to `cloudflareaccess.com`,
@@ -114,8 +116,9 @@ exist yet cannot protect anything, and a tunnel route without it is open.
 Operator-run: a non-dry run needs an admin token, so no loop or agent runs it.
 It converges the in-app baseline from `ansible/group_vars/youtrack/vars.yml`
 (`youtrack_bootstrap:`): the daily backup schedule, the `humans` and `agents`
-groups, roles, the `agent` user, the HOMELAB and LUMO projects and the Epics
-boards. It only reads and creates/updates; it never deletes, never creates a
+groups, roles, the `agent` user, the LUMO project (DEC-015) and its Epics
+board. A board already on the project with Type: Epic swimlanes, such as the
+kanban template's, counts as the Epics board. It only reads and creates/updates; it never deletes, never creates a
 human account (a missing login is a drift row, exit 2) and never prints the
 `agent` password.
 
@@ -126,8 +129,12 @@ human account (a missing login is a drift row, exit 2) and never prints the
    ```
 
 2. Mint a session token: in YouTrack, *Profile -> Account Security -> New
-   token* (scope YouTrack, name it `bootstrap-session`), signed in as the admin
-   from C5. Copy it once.
+   token* (scopes **YouTrack and YouTrack Administration**, name it
+   `bootstrap-session`), signed in as the admin from C5. Copy it once. Without
+   YouTrack Administration, Hub refuses YouTrack's forward of the `agent` create
+   while YouTrack still answers 200, leaving a user with no Hub identity that
+   cannot hold a token (measured 2026-11-19). The script now checks the token
+   reaches Hub and refuses a user whose `ringId` is null.
 3. Run it with the token in that one command's environment (or leave it unset
    and paste it at the hidden prompt). Empty and `CHANGEME` are refused before
    any request:
@@ -143,10 +150,10 @@ human account (a missing login is a drift row, exit 2) and never prints the
    and clear your shell history line. The token is never stored on disk or in
    the repo, and it is never put in `mise.local.toml`, because mise would export
    it into every shell in the worktree.
-5. Check in the UI: HOMELAB and LUMO exist and the Type list includes Epic;
-   `agents` holds `agent` and is in neither project team; the backup schedule
-   reads `0 0 2 * * ?`, keep 7, TAR_GZ. Then set "2FA Required" on `agents`
-   (deferred from the Identity step).
+5. Check in the UI: LUMO exists and the Type list includes Epic;
+   `agents` holds `agent` and is not in the project team; the backup schedule
+   reads `0 0 2 * * ?`, keep 7, TAR_GZ. Leave `agents` without "2FA
+   Required" (DEC-017; see the Identity step).
 
 ### Agent access
 
@@ -157,10 +164,23 @@ store. Agents connect from a LAN machine (the hosts entry in First install,
 (`https://youtrack.comet-wrasse.ts.net/mcp`). Token auth involves no redirects, so
 neither needs more.
 
-1. Mint a named token for `agent` (see Revoke and mint below) and put it
-   straight into the laptop's secret store as `YT_MCP_TOKEN`. Never paste it
-   into a command line: `claude mcp add --header` would leave the literal in
-   shell history and in `~/.claude.json`.
+Two measured preconditions (2026-11-19, DEC-017), or `/mcp` answers 403 "The
+Read User Basic permission is required":
+
+- The token's scopes are **YouTrack and YouTrack Administration**. A token
+  scoped to YouTrack alone resolves none of `agent`'s role permissions (its
+  effective set is `profile-updateSelf` only), contrary to JetBrains' MCP page.
+  Scope only narrows a token; `agent` holds no admin role, so the second scope
+  grants nothing beyond its roles.
+- `agents` must never require 2FA (see the Identity step).
+
+1. Mint a named token for `agent` with both scopes (see Revoke and mint below)
+   and put it straight into the laptop's secret store. Never paste it into a
+   command line: `claude mcp add --header` would leave the literal in shell
+   history and in `~/.claude.json`. On a headless host GNOME Keyring has only an
+   in-memory session collection; use an encrypted systemd user credential
+   instead (`systemd-creds encrypt --user --name=youtrack-mcp - <file>`, file
+   mode 0600) read by a `headersHelper` (step 2).
 2. Configure Claude Code with a `.mcp.json` entry that expands the variable
    (env expansion works in `url` and `headers`):
 
@@ -182,8 +202,8 @@ neither needs more.
    entry holds the command, never the token.
 3. Check it with `claude mcp list`: `youtrack` must show connected. A
    `YT_MCP_TOKEN` that did not expand fails here, not later. Then use
-   `search_issues` in HOMELAB.
-4. Delete probe: create a throwaway issue titled "delete probe" in HOMELAB, send
+   `search_issues` in LUMO.
+4. Delete probe: create a throwaway issue titled "delete probe" in LUMO, send
    a DELETE for it with `Authorization: Bearer $YT_MCP_TOKEN` against
    `/api/issues/<id>`, and expect **403**. Then the operator deletes the issue
    by hand.
@@ -193,7 +213,7 @@ value exists in the secret store and nowhere else. One row per client:
 
 | Token name | Client | Minted | Revoked |
 |---|---|---|---|
-| (none minted yet) | | | |
+| `claude-fab-2026-11` | Claude Code on fab, user scope; `headersHelper` `~/.local/bin/youtrack-mcp-headers` reading `~/.config/youtrack-mcp/agent.cred` (systemd-creds) | 2026-11-19 | |
 
 **Revoke and mint.** Tokens do not expire, so rotation is policy, and a lost
 laptop is an immediate revoke. Revoke first, then mint, in this order:
@@ -270,7 +290,7 @@ Rolling back a failed upgrade is a restore (next section), never a downgrade.
    just play-youtrack -e youtrack_allow_upgrade=true
    ```
 
-5. Verify: the readiness wait passes, sign in, open HOMELAB and LUMO, and run
+5. Verify: the readiness wait passes, sign in, open LUMO, and run
    `just yt-bootstrap --dry-run` (expect no drift). Then `just play-youtrack`
    again: `changed=0`.
 6. If it breaks, go to Restore and bring the **old** pin back. Do not lower the

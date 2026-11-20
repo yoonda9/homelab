@@ -270,10 +270,10 @@ Plus `test_justfile_shape.py` (the recipe, `*ARGS`, the `venv-sync` dependency) 
 
 ## Step 6: ⛔ Agent tokens and Claude Code over MCP (R5.3, R5.4; C7; X3)
 
-**Objective.** An agent on a LAN laptop (hosts entry), or a tailnet laptop at `https://youtrack.comet-wrasse.ts.net/mcp` once the ts.net gate row has landed (DEC-007), works in HOMELAB and LUMO through `/mcp` as `agent`, and can't delete.
+**Objective.** An agent on a LAN laptop (hosts entry), or a tailnet laptop at `https://youtrack.comet-wrasse.ts.net/mcp` once the ts.net gate row has landed (DEC-007), works in LUMO (DEC-015; HOMELAB was dropped) through `/mcp` as `agent`, and can't delete.
 
 **Guidance.**
-- **⛔ C7:** mint a named token for `agent` straight into the laptop's secret store.
+- **⛔ C7:** mint a named token for `agent` straight into the laptop's secret store. Scopes YouTrack **and** YouTrack Administration, and `agents` without 2FA Required (measured 2026-11-19, DEC-017; either alone leaves `/mcp` at 403).
 - **Configure Claude Code** without the literal token on the command line: a `.mcp.json` entry with `"headers": {"Authorization": "Bearer ${YT_MCP_TOKEN}"}`, where the variable comes from the secret store, or a `headersHelper`. Check with `claude mcp list`.
 - **Runbook:** the "Agent access" section (config form, the token register by name, revoke/mint).
 
@@ -289,11 +289,11 @@ Mutation proof: a planted `perm:abc` → red.
 **Demo.**
 - In Claude Code:
   - `search_issues`
-  - `create_issue` in HOMELAB: an Epic plus a subtask via `link_issues`
+  - `create_issue` in LUMO: an Epic plus a subtask via `link_issues`
   - `update_issue`
-  - `create_article`, then `update_article` in the HOMELAB KB
+  - `create_article`, then `update_article` in the LUMO KB
 - History shows author **`agent`**.
-- Create a **throwaway** issue `HOMELAB-n "delete probe"`. `curl -X DELETE -H "Authorization: Bearer $YT_MCP_TOKEN" https://youtrack.yoonnation.com/api/issues/HOMELAB-n` → **403**. Then the operator deletes it.
+- Create a **throwaway** issue `LUMO-n "delete probe"`. `curl -X DELETE -H "Authorization: Bearer $YT_MCP_TOKEN" https://youtrack.yoonnation.com/api/issues/LUMO-n` → **403**. Then the operator deletes it.
 
 ---
 
