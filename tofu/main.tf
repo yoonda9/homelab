@@ -47,6 +47,13 @@ module "docker_host" {
   # this line changed, so `tofu plan` reads no diff. Grow it the same way next
   # time; this provider's in-place behaviour for an LXC disk change is unverified.
   disk_gb = 32
+  # 4G, not the module's 2G default: on 2026-11-20 at 03:07Z a scanner's burst
+  # against Grafana pushed the CT (no swap) from ~1.55G to its 2G limit. It
+  # page-cache thrashed at 99% CPU for ~50 min without an OOM kill, and Traefik,
+  # cloudflared and the tailnet node (every YouTrack route) stopped answering.
+  # Raised live with `pct set 111 -memory 4096` the same night, BEFORE this line
+  # changed, so `tofu plan` reads no diff.
+  memory_mb = 4096
 }
 
 # Plex CT 110 — the GPU/media consumer of lxc_service. Unprivileged, with the
