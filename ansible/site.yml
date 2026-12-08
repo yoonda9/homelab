@@ -51,11 +51,14 @@
     - plex
 
 # GitLab runner VM (120): Ubuntu 26.04 guest. `common` runs first (above, on
-# `all`); this play targets only the gitlab_runner group (hardening + Docker).
+# `all`); this play targets only the gitlab_runner group (shared VM hardening,
+# then Docker and the runner). vm_harden_needrestart_exclude stays empty here:
+# the runner role writes its own needrestart file.
 - name: GitLab runner VM
   hosts: gitlab_runner
   become: true
   roles:
+    - vm_harden
     - gitlab_runner
 
 # YouTrack VM (112): `common` runs first (above, on `all`); this play targets

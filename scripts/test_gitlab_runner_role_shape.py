@@ -1,7 +1,8 @@
 """Shape tests for ansible/roles/gitlab_runner (gitlab-runner Step 3b).
 
-Covers the skeleton and harden.yml only; later steps add the docker meta
-dependency, daemon.json and handler arms. Text-based, stdlib only (PyYAML is
+Covers the skeleton and hardening (shared vm_harden role through the site.yml
+play, plus the runner's own needrestart harden.yml), the docker meta
+dependency, daemon.json, handler and install arms. Text-based, stdlib only (PyYAML is
 not guaranteed in the gate venv).
 """
 
@@ -11,6 +12,7 @@ import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 ROLE = REPO_ROOT / "ansible" / "roles" / "gitlab_runner"
+VM_HARDEN = REPO_ROOT / "ansible" / "roles" / "vm_harden"
 
 
 def _read(rel: str) -> str:
@@ -35,27 +37,59 @@ def test_main_imports_harden() -> bool:
     )
 
 
+def _runner_play() -> str:
+    site = (REPO_ROOT / "ansible" / "site.yml").read_text()
+    plays = re.split(r"(?m)^- name:", site)[1:]
+    return next((pl for pl in plays if re.search(r"(?m)^\s+hosts:\s*gitlab_runner\s*$", pl)), "")
+
+
+def _play_runs_vm_harden() -> bool:
+    return bool(re.search(r"(?m)^\s+roles:\s*\n\s+-\s+vm_harden\s*$", _runner_play()))
+
+
+def _vm_harden_tasks() -> str:
+    p = VM_HARDEN / "tasks" / "main.yml"
+    return p.read_text() if p.is_file() else ""
+
+
 def test_sshd_dropin() -> bool:
-    t = _read("tasks/harden.yml")
+    t = _vm_harden_tasks()
     ok = (
-        "/etc/ssh/sshd_config.d/00-homelab-hardening.conf" in t
+        _play_runs_vm_harden()
+        and "/etc/ssh/sshd_config.d/00-homelab-hardening.conf" in t
         and "PasswordAuthentication no" in t
         and "sshd -t" in t
         and "Restart ssh" in t
+        and "sshd_config" not in _read("tasks/harden.yml")
     )
-    return _report(ok, "harden.yml writes the validated 00-homelab-hardening.conf drop-in (PasswordAuthentication no) and notifies Restart ssh")
+    return _report(ok, "runner play gets the validated 00-homelab-hardening.conf drop-in from vm_harden; harden.yml writes no sshd config")
 
 
 def test_cloud_init_removed() -> bool:
-    t = _read("tasks/harden.yml")
-    ok = bool(re.search(r"/etc/ssh/sshd_config\.d/50-cloud-init\.conf\s*\n(?:\s+\S.*\n)*?\s+state:\s*absent", t))
-    return _report(ok, "harden.yml removes 50-cloud-init.conf (state: absent)")
+    t = _vm_harden_tasks()
+    ok = (
+        _play_runs_vm_harden()
+        and bool(re.search(r"/etc/ssh/sshd_config\.d/50-cloud-init\.conf\s*\n(?:\s+\S.*\n)*?\s+state:\s*absent", t))
+        and "50-cloud-init.conf" not in _read("tasks/harden.yml")
+    )
+    return _report(ok, "runner play gets the 50-cloud-init.conf removal from vm_harden, not from harden.yml")
 
 
 def test_user_locked() -> bool:
-    t = _read("tasks/harden.yml")
-    ok = bool(re.search(r"password_lock:\s*true", t)) and "gitlab_runner_admin_user" in t
-    return _report(ok, "harden.yml locks the admin user's password")
+    t = _vm_harden_tasks()
+    d = VM_HARDEN / "defaults" / "main.yml"
+    # same admin account the runner role named; a play-level override could change it or add a needrestart file
+    ok = (
+        _play_runs_vm_harden()
+        and bool(re.search(r"password_lock:\s*true", t))
+        and "vm_harden_admin_user" in t
+        and d.is_file()
+        and bool(re.search(r"(?m)^vm_harden_admin_user:\s*user\s*$", d.read_text()))
+        and "vm_harden_" not in _runner_play()
+        and not any("vm_harden_" in f.read_text() for f in (REPO_ROOT / "ansible" / "group_vars").glob("gitlab_runner/*.yml"))
+        and "password_lock" not in _read("tasks/harden.yml")
+    )
+    return _report(ok, "runner play locks the admin user's password through vm_harden (no runner override), not through harden.yml")
 
 
 def test_needrestart_exclusion() -> bool:
@@ -134,12 +168,12 @@ def test_site_play() -> bool:
     ok = any(
         re.search(r"hosts:\s*gitlab_runner\s*$", pl, re.M)
         and re.search(r"become:\s*true", pl)
-        and re.search(r"roles:\s*\n\s+-\s+gitlab_runner\s*$", pl, re.M)
+        and re.search(r"roles:\s*\n\s+-\s+vm_harden\s*\n\s+-\s+gitlab_runner\s*$", pl, re.M)
         for pl in plays
     )
     first_all = site.find("hosts: all")
     runner = site.find("hosts: gitlab_runner")
-    return _report(ok and 0 <= first_all < runner, "site.yml has a gitlab_runner play (become, role gitlab_runner) after the common play")
+    return _report(ok and 0 <= first_all < runner, "site.yml has a gitlab_runner play (become, roles vm_harden then gitlab_runner) after the common play")
 
 
 def test_common_lists_ubuntu() -> bool:
