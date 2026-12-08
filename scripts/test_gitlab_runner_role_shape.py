@@ -52,6 +52,18 @@ def _vm_harden_tasks() -> str:
     return p.read_text() if p.is_file() else ""
 
 
+def _vm_harden_overrides() -> list[str]:
+    """Inventory-side files setting a vm_harden_ variable that could reach VM 120 (vaulted ones are unreadable)."""
+    ansible = REPO_ROOT / "ansible"
+    return [
+        str(f.relative_to(ansible))
+        for d in ("inventory", "group_vars", "host_vars")
+        for f in sorted((ansible / d).rglob("*"))
+        # the youtrack group is vm_harden's other consumer and does not hold the runner
+        if f.is_file() and "youtrack" not in f.relative_to(ansible).parts and "vm_harden_" in f.read_text(errors="ignore")
+    ]
+
+
 def test_sshd_dropin() -> bool:
     t = _vm_harden_tasks()
     ok = (
@@ -61,8 +73,10 @@ def test_sshd_dropin() -> bool:
         and "sshd -t" in t
         and "Restart ssh" in t
         and "sshd_config" not in _read("tasks/harden.yml")
+        # a same-named handler here would replace vm_harden's in the runner play
+        and "Restart ssh" not in _read("handlers/main.yml")
     )
-    return _report(ok, "runner play gets the validated 00-homelab-hardening.conf drop-in from vm_harden; harden.yml writes no sshd config")
+    return _report(ok, "runner play gets the validated 00-homelab-hardening.conf drop-in from vm_harden; harden.yml writes no sshd config and the role has no Restart ssh handler")
 
 
 def test_cloud_init_removed() -> bool:
@@ -78,7 +92,8 @@ def test_cloud_init_removed() -> bool:
 def test_user_locked() -> bool:
     t = _vm_harden_tasks()
     d = VM_HARDEN / "defaults" / "main.yml"
-    # same admin account the runner role named; a play-level override could change it or add a needrestart file
+    # same admin account the runner role named; an override could change it or add a needrestart file
+    overrides = _vm_harden_overrides()
     ok = (
         _play_runs_vm_harden()
         and bool(re.search(r"password_lock:\s*true", t))
@@ -86,10 +101,11 @@ def test_user_locked() -> bool:
         and d.is_file()
         and bool(re.search(r"(?m)^vm_harden_admin_user:\s*user\s*$", d.read_text()))
         and "vm_harden_" not in _runner_play()
-        and not any("vm_harden_" in f.read_text() for f in (REPO_ROOT / "ansible" / "group_vars").glob("gitlab_runner/*.yml"))
+        and not overrides
+        and "gitlab_runner_admin_user" not in _read("defaults/main.yml")
         and "password_lock" not in _read("tasks/harden.yml")
     )
-    return _report(ok, "runner play locks the admin user's password through vm_harden (no runner override), not through harden.yml")
+    return _report(ok, f"runner play locks the admin user's password through vm_harden (no runner override: {overrides}; no dead gitlab_runner_admin_user), not through harden.yml")
 
 
 def test_needrestart_exclusion() -> bool:

@@ -1,9 +1,4 @@
 ---
-- name: Restart ssh
-  ansible.builtin.service:
-    name: ssh
-    state: restarted
-
 - name: Reload systemd for gitlab-runner
   ansible.builtin.systemd:
     daemon_reload: true
