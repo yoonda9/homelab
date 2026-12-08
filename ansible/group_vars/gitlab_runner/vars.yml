@@ -10,3 +10,9 @@ gitlab_runner_runners:
     project: lumologic/lumologic # documentation; the GitLab side owns the scope
     id: 58867233                 # GitLab runner id from the UI URL
     limit: 0                     # 0 = share `concurrent`
+  - name: lumologic-protected-build # local name, and the key into vault_gitlab_runner_tokens
+    host: gitlab-runner-pve         # inventory host that runs it
+    project: lumologic/lumologic    # documentation; the GitLab side owns the scope
+    id: 60996605                    # GitLab runner id from the UI URL
+    limit: 1                        # 0 = share `concurrent`
+
