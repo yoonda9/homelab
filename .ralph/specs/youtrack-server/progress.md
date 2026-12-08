@@ -6,7 +6,7 @@ Loop-scoping note: rows from earlier loops are invisible to a bare `ralph tools 
 Steps 1, 2, 3 code DONE (C4c live half: gate 1484 closed 2026-11-18); Steps 5-7 code rows done, gates open; Step 8 code half done, gate c3f3 open; Step 4 split (b44a live, c59d deferred); Step 9 gates blocked (see Completed Steps and the notes below).
 
 ## Active Wave
-- `runner-vm-harden-leftovers` (`task-1796755186-e920`, P5, ready, not yet routed): dead `gitlab_runner_admin_user` default and `Restart ssh` handler; override guard misses group_vars/all.
+- `runner-vm-harden-leftovers` (`task-1796755186-e920`, P5, ready, routed 2026-12-08 by the queue master on queue.advance): dead `gitlab_runner_admin_user` default and `Restart ssh` handler; override guard misses group_vars/all.
 - Operator gates (not routed): c3f3 (3dfe has landed; demo once main follows: `just play-runner --check --diff` = one drop-in comment line, then two plays to changed=0, password SSH to .120 refused), b44a, 8f94, aa0d, 49ab; c59d deferred.
 
 ## Verification Notes
@@ -582,3 +582,10 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 - review.passed on 241f341: runner shape 16/16, vm_harden shape 11/11, ansible-lint production clean, `--list-tasks` shows vm_harden first, `just test` 66/67 (only the known absent plex-latency log); critic's four mutants red on a temp copy. No play run. Task task-1796754548-3dfe closed.
 - **For the operator (DEC-018):** main may now be fast-forwarded; the loop has not done it (main was at da12877 when this was written). Then run the c3f3 demo.
 - The 2026-12-08 operator note expected a park after 3dfe. The review has since filed e920 (P5), so the queue is not empty; advancing.
+
+## runner-vm-harden-leftovers (builder, 2026-12-08)
+- code-assist:youtrack-server:step-08:runner-vm-harden-leftovers (task-1796755186-e920), commit c5f7a2e. Removed `gitlab_runner_admin_user` and gitlab_runner's `Restart ssh` handler; both are now pinned absent.
+- Red before the removal: 2/16. Green: runner shape 16/16, vm_harden shape 11/11.
+- Mutants on a temp copy, each 1/16 FAIL naming the file: an override in group_vars/all, group_vars/gitlab_runner, host_vars, inventory/group_vars, and a commented one in inventory/hosts.yml (the check is textual). An override in group_vars/youtrack stays 16/16 on purpose.
+- Limits: vault-encrypted values are not readable by the guard; role vars/defaults are not scanned (outside the row).
+- `just test` 66/67 (only the known absent plex-latency log); ansible-lint and --syntax-check clean. No play, --check included.
