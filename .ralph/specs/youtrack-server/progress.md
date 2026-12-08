@@ -595,3 +595,9 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 - Remaining open rows are operator gates only: b44a, 8f94, aa0d, c3f3, 49ab, c59d (deferred). `task ready --all` lists them, but they are not builder work: do not route one with tasks.ready; park (operator note 2026-12-08).
 - **For the operator (DEC-018):** main was at da12877 when this was written; the loop has not moved it. A fast-forward to this branch now carries e920 as well as 3dfe. Then run the c3f3 demo.
 - Resume with `ralph run --continue` after a gate result.
+
+## Finalizer note (queue.empty, PARKED, 2026-12-08)
+- PARKED: no builder row is open. Bare `task ready` lists nothing; `--all` lists only operator gates (8f94, aa0d, c3f3, b44a, c59d deferred), and 49ab is blocked. Steps remain open, so no LOOP_COMPLETE.
+- Blocked on the operator: b44a (Hub hardening, C10 monitors, drills, D12), 8f94 (GitLab linking), aa0d (D5/D13/D14), c3f3 (runner demo), then 49ab (exit review).
+- c3f3 first step (DEC-018): fast-forward main to youtrack-eval (main was at da12877 at this park), then `just play-runner --check --diff`.
+- Resume: run a gate, record the result here, close its task, then `ralph run --continue`.
