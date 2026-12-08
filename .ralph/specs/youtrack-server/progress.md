@@ -568,3 +568,12 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 - **Step 8 code row FILED:** `task-1796754548-3dfe` (P2, key code-assist:youtrack-server:step-08:runner-adopts-vm-harden-code), ready. Acceptance is in the task (plan Step 8, DEC-010). Offline only: no play against VM 120, `--check` included. Route it.
 - **Main follows (DEC-018):** when 3dfe passes review, the operator's agent fast-forwards main. Gate c3f3 stays OPEN for the operator-run demo (`just play-runner --check --diff`: one drop-in comment line; then `just play-runner` twice to changed=0; a password SSH to .120 is refused).
 - After 3dfe closes, only operator gates remain (b44a, 8f94, aa0d, c3f3, 49ab; c59d deferred): park.
+
+## runner-adopts-vm-harden-code (builder, 2026-12-08)
+- code-assist:youtrack-server:step-08:runner-adopts-vm-harden-code (task-1796754548-3dfe), commit 241f341. Guard: scripts/test_gitlab_runner_role_shape.py. Red before the code: 4/16 (drop-in, cloud-init, password lock, site play). Green after: 16/16; test_vm_harden_shape.py 11/11 unchanged.
+- M1 (drop vm_harden from the runner play): 4/16 FAIL, including "FAIL: site.yml has a gitlab_runner play (become, roles vm_harden then gitlab_runner) after the common play".
+- M2 (delete the needrestart template task): "FAIL: needrestart exclusion names docker, containerd and gitlab-runner, only when needrestart is installed".
+- M3 (extra: play-level vm_harden_needrestart_exclude on the runner play): "FAIL: runner play locks the admin user's password through vm_harden (no runner override), not through harden.yml".
+- Offline: HEAD harden.yml's three hardening tasks differ from vm_harden's only in the comment line and the admin-user variable name (both default `user`, no override); the needrestart tail is byte-identical; `--list-tasks --limit gitlab_runner` shows vm_harden first; ansible-lint production clean on site.yml + both roles. Both ran with a dummy ANSIBLE_VAULT_PASSWORD (the worktree has none). No play, --check included.
+- `just test` (this worktree): GATE FAIL 1/67, only scripts/test_plex_latency_runbook_shape.py (absent logs/plex-latency.jsonl, known).
+- Left alone: gitlab_runner's `Restart ssh` handler and `gitlab_runner_admin_user` default now have no consumer. The handler is left per the wave's risk note; the variable is outside the row. Setting it changes nothing; use `vm_harden_admin_user`.
