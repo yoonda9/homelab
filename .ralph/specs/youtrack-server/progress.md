@@ -1,13 +1,13 @@
 # Progress: YouTrack Server on VM 112
 
 ## Current Step
-Step 8 code half on the operator's `ralph run --continue` after the merge to main (`build.start`, loop `primary-20261208-183034`, strategist 2026-12-08 ~18:35Z). Routed: `runner-adopts-vm-harden-code` (`task-1796754548-3dfe`, P2, ready; filed by the operator 2026-12-08, acceptance in the task; DEC-010 approval, DEC-018 main follows). site.yml runner play `[vm_harden, gitlab_runner]`; `gitlab_runner/tasks/harden.yml` shrinks to the needrestart stat + template (import stays); `test_gitlab_runner_role_shape.py` harden checks (:38-58, including the `Restart ssh` pin at :44) and the role-order check (:137) re-pointed, polarity kept; mutants M1 (drop vm_harden from the play) and M2 (delete the needrestart task) red. OFFLINE ONLY: no play against VM 120, `--check` included; the demo is the operator's under gate c3f3. Wave shape and risks: plan.md, "Step 8 code wave". Everything else open is an operator gate (b44a, 8f94, aa0d, c3f3, 49ab; c59d deferred): after 3dfe closes, the queue master parks (queue.empty).
+Step 8 code half DONE (`task-1796754548-3dfe`, 241f341, review.passed 2026-12-08). Gate c3f3 stays open for the operator-run demo. One code row is open: `runner-vm-harden-leftovers` (`task-1796755186-e920`, P5, non-blocking, filed at review). Everything else open is an operator gate (b44a, 8f94, aa0d, c3f3, 49ab; c59d deferred).
 Loop-scoping note: rows from earlier loops are invisible to a bare `ralph tools task ready`; use `--all` (`task show`/`task start <id>` are not scoped).
-Steps 1, 2, 3 code DONE (C4c live half: gate 1484 closed 2026-11-18); Steps 5-7 code rows done, gates open; Step 8 code half routed here, gate c3f3 open; Step 4 split (b44a live, c59d deferred); Step 9 gates blocked (see Completed Steps and the notes below).
+Steps 1, 2, 3 code DONE (C4c live half: gate 1484 closed 2026-11-18); Steps 5-7 code rows done, gates open; Step 8 code half done, gate c3f3 open; Step 4 split (b44a live, c59d deferred); Step 9 gates blocked (see Completed Steps and the notes below).
 
 ## Active Wave
-- `runner-adopts-vm-harden-code` (`task-1796754548-3dfe`, P2, ready, routed 2026-12-08 ~18:35Z). Guards first (red): re-point `test_sshd_dropin`, `test_cloud_init_removed`, `test_user_locked` to assert the runner play gets the drop-in, the 50-cloud-init.conf removal and the password lock from `vm_harden` (site.yml roles + `roles/vm_harden/tasks/main.yml`) and that harden.yml no longer carries them; re-point the role-order regex (:137) to `[vm_harden, gitlab_runner]`. Then site.yml and harden.yml. `test_vm_harden_shape.py` unchanged. Mutants M1-M2 (plan.md), FAIL lines recorded here. One commit. NO play.
-- Operator gates (not routed): c3f3 (demo after 3dfe lands and main follows: `just play-runner --check --diff` = one drop-in comment line, then two plays to changed=0, password SSH to .120 refused), b44a, 8f94, aa0d, 49ab; c59d deferred.
+- `runner-vm-harden-leftovers` (`task-1796755186-e920`, P5, ready, not yet routed): dead `gitlab_runner_admin_user` default and `Restart ssh` handler; override guard misses group_vars/all.
+- Operator gates (not routed): c3f3 (3dfe has landed; demo once main follows: `just play-runner --check --diff` = one drop-in comment line, then two plays to changed=0, password SSH to .120 refused), b44a, 8f94, aa0d, 49ab; c59d deferred.
 
 ## Verification Notes
 (Builders append: task key → guard file, mutants tried and the FAIL line each produced, `just test` summary line, commit SHA.)
@@ -577,3 +577,8 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 - Offline: HEAD harden.yml's three hardening tasks differ from vm_harden's only in the comment line and the admin-user variable name (both default `user`, no override); the needrestart tail is byte-identical; `--list-tasks --limit gitlab_runner` shows vm_harden first; ansible-lint production clean on site.yml + both roles. Both ran with a dummy ANSIBLE_VAULT_PASSWORD (the worktree has none). No play, --check included.
 - `just test` (this worktree): GATE FAIL 1/67, only scripts/test_plex_latency_runbook_shape.py (absent logs/plex-latency.jsonl, known).
 - Left alone: gitlab_runner's `Restart ssh` handler and `gitlab_runner_admin_user` default now have no consumer. The handler is left per the wave's risk note; the variable is outside the row. Setting it changes nothing; use `vm_harden_admin_user`.
+
+## Finalizer: runner-adopts-vm-harden-code CLOSED (2026-12-08)
+- review.passed on 241f341: runner shape 16/16, vm_harden shape 11/11, ansible-lint production clean, `--list-tasks` shows vm_harden first, `just test` 66/67 (only the known absent plex-latency log); critic's four mutants red on a temp copy. No play run. Task task-1796754548-3dfe closed.
+- **For the operator (DEC-018):** main may now be fast-forwarded; the loop has not done it (main was at da12877 when this was written). Then run the c3f3 demo.
+- The 2026-12-08 operator note expected a park after 3dfe. The review has since filed e920 (P5), so the queue is not empty; advancing.
