@@ -1,12 +1,12 @@
 # Progress: YouTrack Server on VM 112
 
 ## Current Step
-Step 8 code half DONE (`task-1796754548-3dfe`, 241f341, review.passed 2026-12-08). Gate c3f3 stays open for the operator-run demo. One code row is open: `runner-vm-harden-leftovers` (`task-1796755186-e920`, P5, non-blocking, filed at review). Everything else open is an operator gate (b44a, 8f94, aa0d, c3f3, 49ab; c59d deferred).
+Step 8 code half DONE (`task-1796754548-3dfe`, 241f341, review.passed 2026-12-08). Its leftovers row `runner-vm-harden-leftovers` (`task-1796755186-e920`) is closed (c5f7a2e, 224deb4). No code rows are open. Everything still open is an operator gate (b44a, 8f94, aa0d, c3f3, 49ab; c59d deferred), so the queue is empty for the builder.
 Loop-scoping note: rows from earlier loops are invisible to a bare `ralph tools task ready`; use `--all` (`task show`/`task start <id>` are not scoped).
 Steps 1, 2, 3 code DONE (C4c live half: gate 1484 closed 2026-11-18); Steps 5-7 code rows done, gates open; Step 8 code half done, gate c3f3 open; Step 4 split (b44a live, c59d deferred); Step 9 gates blocked (see Completed Steps and the notes below).
 
 ## Active Wave
-- `runner-vm-harden-leftovers` (`task-1796755186-e920`, P5, ready, routed 2026-12-08 by the queue master on queue.advance): dead `gitlab_runner_admin_user` default and `Restart ssh` handler; override guard misses group_vars/all.
+- None. The last routed wave (e920, closed 224deb4) is done and no further builder row is ready.
 - Operator gates (not routed): c3f3 (3dfe has landed; demo once main follows: `just play-runner --check --diff` = one drop-in comment line, then two plays to changed=0, password SSH to .120 refused), b44a, 8f94, aa0d, 49ab; c59d deferred.
 
 ## Verification Notes
