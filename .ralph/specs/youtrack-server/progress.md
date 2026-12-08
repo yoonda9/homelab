@@ -589,3 +589,9 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 - Mutants on a temp copy, each 1/16 FAIL naming the file: an override in group_vars/all, group_vars/gitlab_runner, host_vars, inventory/group_vars, and a commented one in inventory/hosts.yml (the check is textual). An override in group_vars/youtrack stays 16/16 on purpose.
 - Limits: vault-encrypted values are not readable by the guard; role vars/defaults are not scanned (outside the row).
 - `just test` 66/67 (only the known absent plex-latency log); ansible-lint and --syntax-check clean. No play, --check included.
+
+## Finalizer: runner-vm-harden-leftovers CLOSED (2026-12-08)
+- review.passed on c5f7a2e: runner shape 16/16, vm_harden shape 11/11, ansible-lint production and syntax-check clean, `just test` 66/67 (only the known absent plex-latency log); critic mutants on temp copies red as intended. Offline only. Task task-1796755186-e920 closed.
+- Remaining open rows are operator gates only: b44a, 8f94, aa0d, c3f3, 49ab, c59d (deferred). `task ready --all` lists them, but they are not builder work: do not route one with tasks.ready; park (operator note 2026-12-08).
+- **For the operator (DEC-018):** main was at da12877 when this was written; the loop has not moved it. A fast-forward to this branch now carries e920 as well as 3dfe. Then run the c3f3 demo.
+- Resume with `ralph run --continue` after a gate result.
