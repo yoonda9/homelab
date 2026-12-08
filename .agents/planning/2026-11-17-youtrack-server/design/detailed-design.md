@@ -102,7 +102,7 @@ Each requirement carries an ID that the plan and the guards cite. The source is 
 - **R3.2** Fallback, if the Zero Trust Free plan lacks OIDC SaaS apps: YouTrack's Google auth module, limited to the human emails. [Q5]
 - **R3.3** **Break-glass** is the wizard admin `yoonda` (display name David; DEC-008), which is also the operator's daily OIDC login: a strong password, TOTP and Hub login throttling. Its login, password and recovery codes are in the vault.
   - Hub self-registration off, guest off, login throttling enabled (`-J-Djetbrains.hub.auth.login.throttling.enabled=true` plus the UI toggle).
-  - The `agents` group requires 2FA (permanent tokens still work).
+  - No group requires 2FA (DEC-017): a required, unenrolled second factor strips the token-only `agent` to `profile-updateSelf`.
   - The runbook covers reaching YouTrack with Cloudflare down (the LAN hosts entry pointing at `.111`).
 
   [Q5, Q10, revised]
@@ -422,7 +422,7 @@ A sixth task, `health.yml` (backup-health metric), is deferred (Appendix G).
 | C4c | CT 111 (docker_host) + Tailscale admin + Hub | Tailscale container, a generic tagged device (`tag:ct111`, hostname not `youtrack`; userspace networking, persistent state volume, auth key from the vault) hosting the Tailscale Service `svc:youtrack` and serving `https://youtrack.comet-wrasse.ts.net` to Traefik's youtrack route (DEC-009), whose rule gains that Host (DEC-007). Hub lists the URL as a service URL; C2 gains it as a second redirect URL if C2 exists, otherwise the deferred OIDC gate adds it (DEC-011). C4c does not need OIDC. The `youtrack-headers` and `internal-allowlist` middlewares stay on the route. |
 | C4b | Tailscale admin | Returns as D15 (DEC-007): the tailnet ACL/grant for the youtrack node, so a tailnet member (including the second person, if they join) reaches only that node. |
 | C5 | YouTrack wizard + admin | Through `https://youtrack.yoonnation.com`: confirm the base URL; **Create Admin Username** `yoonda` (display name David, email = the Access email so the first OIDC login links to it; login, password and TOTP recovery codes to the vault); guest **off**; statistics **off**; **Free Plan**; enrol TOTP. Then check that *Update Info* shows the update check on, and that JetBrains AI is off. |
-| C6 | YouTrack admin | OIDC module (C2 values, attribute mapping incl. email-verified, *User creation* **off**). Hub registration **off**, throttling **on**, email verification **off**, SMTP left **disabled**. No separate human account: `yoonda` from C5 is the operator's (DEC-008). The second person's is created by §4.9 item 6 if they join. Set "2FA Required" on `agents` only. |
+| C6 | YouTrack admin | OIDC module (C2 values, attribute mapping incl. email-verified, *User creation* **off**). Hub registration **off**, throttling **on**, email verification **off**, SMTP left **disabled**. No separate human account: `yoonda` from C5 is the operator's (DEC-008). The second person's is created by §4.9 item 6 if they join. Set "2FA Required" on no group (DEC-017). |
 | C7 | YouTrack admin | Mint per-client `agent` tokens and put them straight into each client's secret store. The runbook's register holds names only. |
 | C8 | GitLab.com + YouTrack | PAT for the operator. VCS integration LUMO ↔ `lumologic/lumologic` (attach-only, branch refs on). Read the webhook URL. Add the C3 headers to the hook. Run *Import commits* once. Link integration on the project or group. |
 | C9 | PVE | **Deferred** (Appendix G): the vzdump storage, job and hookscript. |
@@ -702,7 +702,7 @@ Four fresh-context reviewers. Every finding below was verified against the files
 | Traceability, security, fact-check | Heartbeat alerts about 52 h late; Uptime-Kuma retries delay DOWN | 10-min keyword poll, Retries 0, ≤ 27 h (R7.4) |
 | Traceability, fact-check, security | Configure stamp outside `conf/` survives a restore; a stopped container looks converged | Stamp inside `conf/` + jvmoptions check; `State.Running` (§4.4) |
 | Security | Secrets reach: the DB holds the PAT and OIDC secret; the ACL; laptop copies; the token exported by mise; the agent password printed; the token in shell history | §5.5 corrected; no ACL; streamed copies; session token entered per run; discarded agent password; secret-store MCP config (R8.3, R5.1, R5.4) |
-| Security | Hub password form bypasses Cloudflare MFA; break-glass lockout | The second person gets a discarded password; one admin account `yoonda` with TOTP + throttling (DEC-008); `agents` 2FA Required; throttling scope in §8 D |
+| Security | Hub password form bypasses Cloudflare MFA; break-glass lockout | The second person gets a discarded password; one admin account `yoonda` with TOTP + throttling (DEC-008); `agents` without 2FA (DEC-017), scoped tokens only; throttling scope in §8 D |
 | Security | Firewall rollback exposes YouTrack; link-local missing | The rollback runbook stops YouTrack first; `169.254/16` DROP (R2.6) |
 | Security | Tailnet access may give the second person more than YouTrack | No subnet route: the ts.net node is the only tailnet path, limited by the D15 grant (R2.2, DEC-007) |
 | Security | needrestart can restart dockerd | `vm_harden_needrestart_exclude` (§4.3) |
