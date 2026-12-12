@@ -112,8 +112,21 @@ def test_known_limits_body() -> bool:
     return _report(not bad, f"known-limits section names the three limits (missing: {bad})")
 
 
+def _table_row(section: str, *needles: str) -> list[str]:
+    """Cells of the single table row holding every needle, else [] (cell identity)."""
+    hits = [ln for ln in section.splitlines() if ln.startswith("|") and all(n in ln for n in needles)]
+    return [c.strip() for c in hits[0].strip().strip("|").split("|")] if len(hits) == 1 else []
+
+
 def test_hairpin_body() -> bool:
+    # Step 11 measured the hairpin (2026-11-19, re-checked 2026-12-12): blocked,
+    # because the router rewrites the hairpin source to the WAN IP. The section
+    # used to be an open question; it must now hold the measured outcome.
     s = _section(_body(), "Hairpin")
+    lead = s.strip().split("\n\n")[0]
+    internal = _table_row(s, "`whoami`", "`grafana`", "`prometheus`", "`traefik`")
+    control = _table_row(s, "`plex`", "/identity")
+    admin = _table_row(s, "router admin ports")
     checks = {
         "WAN IP": "WAN IP" in s,
         "whoami probe": "whoami" in s and "curl" in s,
@@ -122,9 +135,23 @@ def test_hairpin_body() -> bool:
         "router admin ports": re.search(r"admin\s+ports", s) is not None,
         "evidence or acceptance": re.search(r"evidence", s, re.I) is not None
         and re.search(r"accept", s, re.I) is not None,
+        "measured, no longer an open question": re.match(r"Measured \d{4}-\d{2}-\d{2}\b", lead) is not None
+        and re.search(r"not yet measured|open question", s, re.I) is None,
+        "lead states the outcome: blocked": "**blocked**" in lead,
+        "internal routers row reads 403": len(internal) == 2 and internal[1].startswith("403"),
+        "plex positive-control row reads 200": len(control) == 2 and control[1].startswith("200"),
+        "router admin ports row reads closed": len(admin) == 2 and admin[1].startswith("closed"),
+        "source read by capture: rewritten to the WAN IP": "tcpdump" in s
+        and re.search(r"rewrites the source to the WAN IP", s) is not None,
+        "measured from a job container": re.search(r"container on VM 120", s) is not None,
+        "re-check after a router change": re.search(r"re-check it\s+after any router replacement", s) is not None,
+        "tunnel path: Access is the only gate": "cloudflared" in s
+        and "172.16.0.0/12" in s
+        and re.search(r"Access is the only gate", s) is not None
+        and "cloudflareaccess.com" in s,
     }
     bad = [k for k, v in checks.items() if not v]
-    return _report(not bad, f"hairpin section states the probe and the outcomes (missing: {bad})")
+    return _report(not bad, f"hairpin section records the measured outcome and its evidence (missing: {bad})")
 
 
 def test_compromise_body() -> bool:

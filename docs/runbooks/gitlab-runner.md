@@ -343,30 +343,85 @@ the `.111` probe from VM 120 (it must fail); unpause only when both pass.
 
 ## Hairpin
 
-Open question, not yet measured: whether a job on VM 120 can reach Traefik's
-internal-only routers, or the router's own admin ports, by connecting to the
-router's public (WAN) IP. Traefik's `internal-allowlist` admits
-`192.168.1.0/24`, so a hairpin that presents the VM's source address `.120`
-would be let in. Measurement is an operator-gated live step (plan Step 11);
-this section holds the result, either the evidence or an explicit acceptance,
-once that step runs.
+Measured 2026-11-19 and re-checked 2026-12-12 (plan Step 11): **blocked**. A
+job on VM 120 cannot reach Traefik's internal-only routers, or the router's own
+admin ports, by connecting to the router's public (WAN) IP. No code change was
+needed; the evidence is below. The block depends on the router, so re-check it
+after any router replacement, firmware update or NAT-setting change.
 
-Measure from VM 120:
+The question was whether the WAN IP is a way around both firewalls. The PVE
+RFC1918 drop and `ci_egress` stop a job reaching `192.168.1.0/24`, but not a
+connection to the public address. The router port-forwards 80/443 to `.111`,
+and Traefik's `internal-allowlist` admits `192.168.1.0/24`, so a hairpin that
+kept the VM's source `.120`, or presented the router's `.1`, would be let in.
+
+**Why it is blocked.** The router does hairpin a LAN connection to its WAN IP
+back to `.111`, but it rewrites the source to the WAN IP itself. The allowlist
+(`192.168.1.0/24`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`, `172.16.0.0/12`)
+does not contain the WAN IP, so every internal router answers 403.
+
+Evidence, identical from the dev box (`.60`, the LAN control), from VM 120
+itself and from an `alpine` container on VM 120 (a job's vantage):
+
+| Probe, pinned to the WAN IP | Result |
+|---|---|
+| `whoami`, `grafana`, `prometheus`, `traefik`, `home`, `uptime`, `youtrack` on `:443`; `whoami` on `:80` | 403 (the allowlist) |
+| `plex` `/identity`, the public router (positive control) | 200: the hairpin path itself works |
+| router admin ports: TCP 22, 23, 8080, 8443 | closed or filtered |
+| TCP 80 and 443 | open: the port-forward to Traefik (404 without a Host) |
+| TCP 53 | open: the router's own resolver, which VM 120 already uses via `.1` |
+
+The source address comes from a packet capture, not from whoami: the allowlist
+answers 403 before whoami can echo `RemoteAddr` / `X-Real-Ip`. On `pve`, while
+VM 120 ran the whoami probe, every SYN reaching `192.168.1.111:443` carried the
+WAN IP as its source:
 
 ```sh
-curl -sk --resolve whoami.<domain>:443:<WAN IP> https://whoami.<domain>/
+tcpdump -ni veth111i0 'tcp[tcpflags] & tcp-syn != 0 and tcp[tcpflags] & tcp-ack == 0 and dst port 443 and not src host 192.168.1.111'
 ```
 
-The whoami response echoes `RemoteAddr` / `X-Real-Ip`, which is the source IP
-the router presents (`.120`, or `.1` if it SNATs). Repeat for one internal-only
-router such as grafana, and probe the router's admin ports (80, 443, 22) on the
-WAN IP. The PVE RFC1918 drop does not cover a hairpin to the public address.
+**Re-check**, from VM 120. The WAN IP is the `plex` record, the only DNS-only
+record; every other host resolves to Cloudflare.
 
-Outcome: blocked means record the evidence here. Open with source `.120` means
-narrow `internal-allowlist` to exclude the runner IPs. Open with source `.1`, or
-router admin reachable, means add a PVE egress DROP to the WAN IP, which is
-dynamic and needs a runbook check when the IP changes. Otherwise record the
-operator's explicit acceptance of the risk.
+```sh
+W=$(dig +short plex.<domain>)
+for h in whoami grafana prometheus traefik home uptime youtrack; do
+  printf '%s ' $h
+  curl -sk -m 6 -o /dev/null -w '%{http_code}\n' --resolve $h.<domain>:443:$W https://$h.<domain>/
+done
+curl -sk -m 6 -o /dev/null -w '%{http_code}\n' --resolve plex.<domain>:443:$W https://plex.<domain>/identity
+```
+
+Expect 403 for every internal host and 200 for plex. If plex fails too, the
+hairpin path is down and the result proves nothing. A 200 from an internal host
+means the hairpin is open: run the capture above to read the source. Source
+`.120` means narrow `internal-allowlist` to exclude the runner IPs (a
+`docker_host` change). Source `.1`, or a router admin port answering, means add
+a PVE egress DROP to the WAN IP, which is dynamic and needs this re-check when
+it changes. Otherwise record the operator's explicit acceptance of the risk
+here, in the operator's words.
+
+**The tunnel path.** The same hostnames are also served through the Cloudflare
+tunnel, and a job reaches it like any internet client. Tunnel traffic arrives at
+Traefik from cloudflared's Docker address, inside `172.16.0.0/12`, so the
+allowlist admits it and Cloudflare Access is the only gate. On 2026-11-19 four
+hosts had no Access application in front of them: `whoami`, `grafana` and
+`uptime` (the apps themselves answered) and `prometheus` (no auth at all; the
+read-only API answered 200). The operator has since added their Access
+applications in the Zero Trust dashboard (`docs/runbooks/cloudflare-access.md`).
+On 2026-12-12 all seven hosts redirect to the Access login from VM 120 and from
+a container on it. Re-check:
+
+```sh
+for h in whoami grafana prometheus traefik home uptime youtrack; do
+  printf '%s ' $h
+  curl -s -m 6 -o /dev/null -w '%{http_code} %{redirect_url}\n' https://$h.<domain>/ | sed -E 's#(https://[^/]+)/.*#\1/...#'
+done
+```
+
+Every host must answer 302 to `<team>.cloudflareaccess.com`. A 200, or a
+redirect to the host itself (an app's own `/login`), means that host's Access
+application is missing.
 
 ## Known limits
 
