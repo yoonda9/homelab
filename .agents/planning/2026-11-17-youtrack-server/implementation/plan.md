@@ -23,7 +23,7 @@ This plan comes from [../design/detailed-design.md](../design/detailed-design.md
   - an outside-console step (Cloudflare, Tailscale, GitLab, the YouTrack wizard and admin UI, Uptime-Kuma)
 
   The loop doesn't run these. Ralph's `human.interact` isn't wired up here, so the loop **files the gate as a task** and keeps working on deploy-independent rows. It parks only when the whole ready set is gated.
-- **Not gated during the evaluation:** `just play-youtrack` (VM 112 only), `just yt-bootstrap --dry-run`, and in-VM read-only checks. That freedom **ends at go-live**: once the operator records the go-live decision (Step 9 exit review), `just play-youtrack` is ⛔ gated like any play touching a live service, operator-run only. The runbook's "Go-live checklist" states the same.
+- **Not gated during the evaluation:** `just play-youtrack` (VM 112 only), `just yt-bootstrap --dry-run`, and in-VM read-only checks. That freedom **ends at go-live**: once the operator records the go-live decision (Step 9 exit review), `just play-youtrack` is ⛔ gated like any play touching a live service, operator-run only. The runbook's "Go-live checklist" states the same. **Live since 2026-12-17 (DEC-020): `just play-youtrack` is now ⛔ operator-run only.**
 - **No deploy leakage:**
   - `docker_host` changes (Step 3) and the `gitlab_runner` adoption (Step 8) reach live hosts on any unrestricted `just play`. Their code lands **together with** the approved gate, never ahead of it.
   - Tofu HCL may land early, because `tofu apply` is itself gated.

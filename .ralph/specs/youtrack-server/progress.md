@@ -1,7 +1,7 @@
 # Progress: YouTrack Server on VM 112
 
 ## Current Step
-Step 8 code half DONE (`task-1796754548-3dfe`, 241f341, review.passed 2026-12-08). Its leftovers row `runner-vm-harden-leftovers` (`task-1796755186-e920`) is closed (c5f7a2e, 224deb4). No code rows are open. Gate c3f3 closed 2026-12-11, so Step 8 is DONE. Everything still open is an operator gate (b44a, 8f94, aa0d, 49ab; c59d deferred), so the queue is empty for the builder. DEC-019 gate ac06 closed 2026-12-17: the public name is track.yoonnation.com.
+Step 8 code half DONE (`task-1796754548-3dfe`, 241f341, review.passed 2026-12-08). Its leftovers row `runner-vm-harden-leftovers` (`task-1796755186-e920`) is closed (c5f7a2e, 224deb4). No code rows are open. Gate c3f3 closed 2026-12-11, so Step 8 is DONE. **LIVE since 2026-12-17 (DEC-020; exit review 49ab closed, table below).** The open gates b44a, 8f94 and aa0d are follow-ups after go-live, not blockers; c59d stays deferred. `just play-youtrack` is now operator-run only. DEC-019 gate ac06 closed 2026-12-17: the public name is track.yoonnation.com.
 Loop-scoping note: rows from earlier loops are invisible to a bare `ralph tools task ready`; use `--all` (`task show`/`task start <id>` are not scoped).
 Steps 1, 2, 3 code DONE (C4c live half: gate 1484 closed 2026-11-18); Steps 5-7 code rows done, gates open; Step 8 DONE (gate c3f3 closed 2026-12-11); Step 4 split (b44a live, c59d deferred); Step 9 gates blocked (see Completed Steps and the notes below).
 
@@ -639,3 +639,18 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 - Use track.yoonnation.com for anything new: the 8f94 GitLab webhook URL and issue links, the OIDC redirect URIs when c59d returns, monitors. Retire the old name after the 49ab exit review (DEC-019).
 - **Hub login throttling measured (2026-12-17, for b44a):** after the switch, autofill no longer offered the saved password on the new name. Wrong passwords hit Hub's per-login throttle: 3 consecutive failures for a username, then "try again later in [~355] minutes" (hub.log, LoginHandlerImpl). Attempts at the nonexistent logins admin and root are throttled under their own names. A container restart (`docker compose restart youtrack` on VM 112) clears the counters: the first attempt after the 03:30Z restart logged Bad credentials, not throttled. The operator then signed in as yoonda at 03:33:57Z, with no admin reset. The runbook's Break-glass says to wait out the lockout; b44a decides whether to document the restart and how to set the cooldown.
 - Remaining gates: b44a, 8f94, aa0d, then 49ab; c59d deferred.
+
+## Exit review (gate 49ab, 2026-12-17): GO LIVE (operator decision, DEC-020)
+| X | Criterion | Status | Evidence |
+|---|---|---|---|
+| X1 Build | VM 112, R1.7, `just test`, base URL, Free plan, update check on, AI off | PASS | Gates fcc7, 824d and 1286 (Verification Notes). Base URL `https://track.yoonnation.com` since gate ac06 (bundle.properties, 12-17). `just test` GATE PASS 68/68 on main at 35c4675. |
+| X2 Access | OIDC on the LAN and off it; break-glass with Cloudflare blocked; phone app over the tailnet | ACCEPTED, PARTIAL | OIDC deferred (c59d, DEC-011): sign-in is Access (Google + MFA), then yoonda's password and TOTP, used daily since 11-18 and again at 12-17 03:33:57Z. Phone app over ts.net (gate 1484). The break-glass and fail-closed drills have not run (b44a). |
+| X3 Agents | Issue and KB create/update over /mcp; delete refused with 403 | PASS | Gate 10bb (11-19). The MCP `get_current_user` call returned `agent` on 12-17. |
+| X4 GitLab | Links, commit and MR attach, headers survive, PAT rotation | NOT DONE, follow-up | Gate 8f94 stays open. |
+| X5 Backups (L0) | Schedule set; first archive passes `tar -tzf` | PASS | Gate 63a1 (11-19). Keep-7 retention observed 12-08; the 12-17 02:00Z archive is present. Off-VM copies are deferred (the standing accepted risk). |
+| X6 Runbook | Complete and guarded | PASS | test_youtrack_runbook_shape 18/18. The sections for deferred work (OIDC, GitLab) are written but not exercised. |
+| X7 Unverified | Every §8 D item measured | ACCEPTED, PARTIAL | D5, D13 and D14 are unmeasured (aa0d). D12 is partly measured on 12-17: per login, 3 failures, about 6 hours, cleared by a restart. The other D items are as recorded at their gates. |
+
+- **Decision:** go live on 2026-12-17, by the operator ("everything works well enough for my use case"). The items marked accepted or not done are follow-ups, not blockers.
+- **Open risk measured at go-live:** Hub self-registration is on (`register: true` in /hub/api/rest/oauth2/interactive/login/settings). Turning it off is the first b44a item.
+- From here, `just play-youtrack` is operator-run only (plan "Operator gates", runbook "Architecture and gates").

@@ -25,8 +25,9 @@ directly reachable from the internet. VM 112 can reach the internet but no LAN
 host except the router's DNS; CT 111 polls it, so VM 112 holds no monitoring
 credential.
 
-`just play-youtrack` is ungated while the instance is under evaluation. It
-becomes gated after go-live: from then on it is operator-run only.
+`just play-youtrack` was ungated while the instance was under evaluation. It
+becomes gated after go-live: from then on it is operator-run only. YouTrack went
+live on 2026-12-17 (DEC-020), so it is operator-run only now.
 
 ### Public name (DEC-019)
 
