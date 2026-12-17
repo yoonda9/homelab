@@ -67,6 +67,7 @@
     owner: root
     group: root
     mode: "0600"
+  diff: false  # holds vault secrets; --diff would print them
 
 - name: Render the Traefik static configuration
   ansible.builtin.template:
@@ -269,6 +270,7 @@
     # holds the mode now is `world_bit_withheld` in
     # scripts/test_traefik_config_shape.py, which reds on 0644 naming the token.
     mode: "0640"
+  diff: false  # holds the Plex token; --diff would print it
   notify: Restart blackbox-exporter
 
 # THE GRAFANA RENDERS STAY 0640 (and their dirs 0750) — that is a MEASUREMENT,

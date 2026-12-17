@@ -27,6 +27,7 @@
     group: root
     mode: "0600"
     validate: python3 -c 'import sys,tomllib; tomllib.load(open(sys.argv[1],"rb"))' %s
+  diff: false  # holds the runner tokens; --diff would print them
 
 - name: Restart gitlab-runner when listen_address changed
   ansible.builtin.command: /bin/true  # noqa: no-changed-when
