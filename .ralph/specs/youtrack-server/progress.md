@@ -1,13 +1,13 @@
 # Progress: YouTrack Server on VM 112
 
 ## Current Step
-Step 8 code half DONE (`task-1796754548-3dfe`, 241f341, review.passed 2026-12-08). Its leftovers row `runner-vm-harden-leftovers` (`task-1796755186-e920`) is closed (c5f7a2e, 224deb4). No code rows are open. Gate c3f3 closed 2026-12-11, so Step 8 is DONE. Everything still open is an operator gate (ac06 DEC-019 public name switch, b44a, 8f94, aa0d, 49ab; c59d deferred), so the queue is empty for the builder.
+Step 8 code half DONE (`task-1796754548-3dfe`, 241f341, review.passed 2026-12-08). Its leftovers row `runner-vm-harden-leftovers` (`task-1796755186-e920`) is closed (c5f7a2e, 224deb4). No code rows are open. Gate c3f3 closed 2026-12-11, so Step 8 is DONE. Everything still open is an operator gate (b44a, 8f94, aa0d, 49ab; c59d deferred), so the queue is empty for the builder. DEC-019 gate ac06 closed 2026-12-17: the public name is track.yoonnation.com.
 Loop-scoping note: rows from earlier loops are invisible to a bare `ralph tools task ready`; use `--all` (`task show`/`task start <id>` are not scoped).
 Steps 1, 2, 3 code DONE (C4c live half: gate 1484 closed 2026-11-18); Steps 5-7 code rows done, gates open; Step 8 DONE (gate c3f3 closed 2026-12-11); Step 4 split (b44a live, c59d deferred); Step 9 gates blocked (see Completed Steps and the notes below).
 
 ## Active Wave
 - None. The last routed wave (e920, closed 224deb4) is done and no further builder row is ready.
-- Operator gates (not routed): ac06 (DEC-019 public name switch), b44a, 8f94, aa0d, 49ab; c59d deferred. c3f3 closed 2026-12-11 (Verification Notes).
+- Operator gates (not routed): b44a, 8f94, aa0d, 49ab; c59d deferred. c3f3 closed 2026-12-11 and ac06 (DEC-019) closed 2026-12-17 (Verification Notes).
 
 ## Verification Notes
 (Builders append: task key → guard file, mutants tried and the FAIL line each produced, `just test` summary line, commit SHA.)
@@ -136,6 +136,15 @@ Steps 1, 2, 3 code DONE (C4c live half: gate 1484 closed 2026-11-18); Steps 5-7 
     - `passwd -S user` reports L (locked). gitlab-runner is active.
   - Password probe: `ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive user@192.168.1.120` -> `Permission denied (publickey).` The operator saw the same refusal.
   - Found here, fixed outside Step 8 in dce126e: the gitlab_runner `Template config.toml` task had neither `no_log` nor `diff: false`, so a `--diff` run that changed config.toml would have printed the runner tokens. It reported ok in this demo, so nothing was printed. The same gap held for docker_host's .env and blackbox.yml renders. All three now set `diff: false`, guarded by scripts/test_secret_renders_hide_diff.py.
+
+- code-assist:youtrack-server:dec-019:gate-public-name-switch (`task-1797475196-ac06`) — **CLOSED 2026-12-17: the public name is track.yoonnation.com (DEC-019).** The operator ran runbook "Public name (DEC-019)" items 1-8. The operator's agent ran the checks read-only from the dev box, with every address pinned by `--resolve`:
+  - **Off-LAN (Cloudflare edge 104.21.20.47 and 172.67.191.88):** `track.yoonnation.com` and `youtrack.yoonnation.com` both answer 302 to `mute-sun-0c20.cloudflareaccess.com/cdn-cgi/access/login/<host>`. The `kid` values hash the same (sha256 17346d84fcaf), so both names are on the one Access app and its AUD did not change. Public DNS for `track` resolves to the same two edge IPs.
+  - **LAN (Traefik on 192.168.1.111):** `https://track.yoonnation.com/` answers HTTP/2 200 with SAMEORIGIN and HSTS. The old name answers 301 to the same path and query on `https://track.yoonnation.com` (/issues, /issues/LUMO-1?q=a%20b, /), and POST /api/x answers 308. On the tunnel's :80 entry, Host track answers 200 and Host youtrack answers 301.
+  - **Tailnet:** `https://youtrack.comet-wrasse.ts.net/` answers 200 with SAMEORIGIN and HSTS. The youtrack MCP (`get_current_user`) answers as `agent`.
+  - **Traefik API (traefik.yoonnation.com/api/http/routers):** youtrack and youtrack-web are enabled on `Host(track.yoonnation.com) || Host(youtrack.comet-wrasse.ts.net)`, service youtrack. youtrack-legacy and youtrack-legacy-web are enabled on `Host(youtrack.yoonnation.com)`, service noop@internal.
+  - **Hub (service 8810cfc9-…, read from the anonymous `/api/config`):** `/hub/api/rest/oauth2/auth` with redirect_uri `https://track.yoonnation.com/oauth` answers 303 to `track.yoonnation.com/hub/auth/login`, and the ts.net redirect_uri gets the same. The control, `https://evil.example/oauth`, answers 303 to `/hub/auth/oauth/error`. So Hub accepts the new name, and its own login URL is on track.
+  - **VM 112 (ssh, sudo -n):** the configure stamp and `conf/internal/bundle.properties` both read `base-url=https://track.yoonnation.com`. The stamp mtime is 2026-12-17T03:17:38Z. The container youtrack started at 03:17:38Z with restarts=0, so it restarted once. The 02:00Z backup of 12-17 is present.
+  - Operator-reported, not probed: Uptime-Kuma's Access-guard monitor moved to track, and bookmarks were updated. **Left over:** the dev box's `/etc/hosts` still reads `192.168.1.111 youtrack.yoonnation.com` only. The runbook form is `192.168.1.111 track.yoonnation.com youtrack.yoonnation.com`. Until it changes, this box reaches track through Cloudflare, not the LAN.
 
 ## Completed Steps
 - Step 1 — VM 112 infrastructure: DONE 2026-11-18. Code rows 74a3, 34d8, f0f5, 80c0, 9423, justfile-play-youtrack (5542232), a5b5; gate fcc7 closed by the operator after the live checks above (hosts.yml a77f11e).
@@ -624,3 +633,9 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 - Guards (tests first, each red before the code): test_traefik_config_shape `youtrack.<domain> only redirects to the base URL host` (new); test_youtrack_runbook_shape `public name is track, old name only redirects` (new) plus three flipped pins; test_youtrack_role_shape base URL pin flipped; test_youtrack_bootstrap `DEFAULT_BASE equals youtrack_base_url` (new). The existing route test already derives the router host from youtrack_base_url. 12 mutants red, a comment-only control green, restored with /bin/cp -f. Measured on the pinned traefik:v3.7.5 locally (DEC-019 lists the results).
 - **Gate ac06 (`task-1797475196-ac06`) filed, operator-only:** the runbook's "Public name (DEC-019)" steps, items 1-8 in order, then its checks. The plays run from main. Not a loop row; 49ab names it done or pending.
 - Older entries above keep the old name as history.
+
+## Operator note (2026-12-17; gate ac06 closed, the public name is track)
+- **Gate ac06 CLOSED.** The operator ran the switch; the agent's read-only checks all pass (evidence under Verification Notes): Access covers both names with one AUD, LAN and tunnel route track, the old name redirects 301/308 with the path kept, ts.net and the agent MCP are unchanged, Hub accepts track and refuses a foreign redirect URI, and VM 112 runs with base URL track after one restart.
+- Use track.yoonnation.com for anything new: the 8f94 GitLab webhook URL and issue links, the OIDC redirect URIs when c59d returns, monitors. Retire the old name after the 49ab exit review (DEC-019).
+- **Hub login throttling measured (2026-12-17, for b44a):** after the switch, autofill no longer offered the saved password on the new name. Wrong passwords hit Hub's per-login throttle: 3 consecutive failures for a username, then "try again later in [~355] minutes" (hub.log, LoginHandlerImpl). Attempts at the nonexistent logins admin and root are throttled under their own names. A container restart (`docker compose restart youtrack` on VM 112) clears the counters: the first attempt after the 03:30Z restart logged Bad credentials, not throttled. The operator then signed in as yoonda at 03:33:57Z, with no admin reset. The runbook's Break-glass says to wait out the lockout; b44a decides whether to document the restart and how to set the cooldown.
+- Remaining gates: b44a, 8f94, aa0d, then 49ab; c59d deferred.
