@@ -1,13 +1,13 @@
 # Progress: YouTrack Server on VM 112
 
 ## Current Step
-Step 8 code half DONE (`task-1796754548-3dfe`, 241f341, review.passed 2026-12-08). Its leftovers row `runner-vm-harden-leftovers` (`task-1796755186-e920`) is closed (c5f7a2e, 224deb4). No code rows are open. Everything still open is an operator gate (b44a, 8f94, aa0d, c3f3, 49ab; c59d deferred), so the queue is empty for the builder.
+Step 8 code half DONE (`task-1796754548-3dfe`, 241f341, review.passed 2026-12-08). Its leftovers row `runner-vm-harden-leftovers` (`task-1796755186-e920`) is closed (c5f7a2e, 224deb4). No code rows are open. Gate c3f3 closed 2026-12-11, so Step 8 is DONE. Everything still open is an operator gate (b44a, 8f94, aa0d, 49ab; c59d deferred), so the queue is empty for the builder.
 Loop-scoping note: rows from earlier loops are invisible to a bare `ralph tools task ready`; use `--all` (`task show`/`task start <id>` are not scoped).
-Steps 1, 2, 3 code DONE (C4c live half: gate 1484 closed 2026-11-18); Steps 5-7 code rows done, gates open; Step 8 code half done, gate c3f3 open; Step 4 split (b44a live, c59d deferred); Step 9 gates blocked (see Completed Steps and the notes below).
+Steps 1, 2, 3 code DONE (C4c live half: gate 1484 closed 2026-11-18); Steps 5-7 code rows done, gates open; Step 8 DONE (gate c3f3 closed 2026-12-11); Step 4 split (b44a live, c59d deferred); Step 9 gates blocked (see Completed Steps and the notes below).
 
 ## Active Wave
 - None. The last routed wave (e920, closed 224deb4) is done and no further builder row is ready.
-- Operator gates (not routed): c3f3 (3dfe has landed; demo once main follows: `just play-runner --check --diff` = one drop-in comment line, then two plays to changed=0, password SSH to .120 refused), b44a, 8f94, aa0d, 49ab; c59d deferred.
+- Operator gates (not routed): b44a, 8f94, aa0d, 49ab; c59d deferred. c3f3 closed 2026-12-11 (Verification Notes).
 
 ## Verification Notes
 (Builders append: task key → guard file, mutants tried and the FAIL line each produced, `just test` summary line, commit SHA.)
@@ -125,9 +125,22 @@ Steps 1, 2, 3 code DONE (C4c live half: gate 1484 closed 2026-11-18); Steps 5-7 
   - **Delete probe:** `DELETE /api/issues/LUMO-8` with the agent token -> **403 Forbidden**; LUMO-8 still existed. The operator then deleted it by hand (2026-11-20); read back with the agent token, `GET /api/issues/LUMO-8` -> 404. LUMO-6 and LUMO-7 are gone too.
   - Guards: runbook +4 arms (17/17, 4 mutants red), token guard learns the `perm-` form (3/3; plant + slug control; old-regex mutant red).
 
+- code-assist:youtrack-server:step-08:gate-runner-adopts-vm-harden (`task-1794975677-c3f3`) — **CLOSED 2026-12-11: Step 8 demo PASS.** The operator ran the plays from main at e5c47be (fast-forwarded per DEC-018; origin/main matches). The operator's agent repeated the dry run and made the read-only checks.
+  - `just play-runner --check --diff`: ok=49 **changed=2**, measured by the operator and repeated by the agent. One change is the drop-in's comment line (`roles/gitlab_runner` -> `roles/vm_harden`), the only line in the diff. The other is the `vm_harden : Restart ssh` handler that line notifies. The task's "exactly one changed line" holds for the diff; the recap also counts the handler. config.toml, the apt key and the runner packages report ok.
+  - First `just play-runner` (operator): changed=2 (the drop-in plus one sshd restart). Second: **changed=0**.
+  - Read-only checks after the plays (ssh user@192.168.1.120, sudo -n):
+    - Drop-in line 1 reads `# Managed by Ansible (roles/vm_harden). Sorts first, so it wins.`, mtime 2026-12-11T14:15:17Z.
+    - sshd has been active since 14:15:19Z, so it restarted once and the second play did not restart it.
+    - `sshd -T`: passwordauthentication no, kbdinteractiveauthentication no, permitrootlogin no, pubkeyauthentication yes.
+    - sshd_config.d holds 00-homelab-hardening.conf and 60-cloudimg-settings.conf; there is no 50-cloud-init.conf.
+    - `passwd -S user` reports L (locked). gitlab-runner is active.
+  - Password probe: `ssh -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive user@192.168.1.120` -> `Permission denied (publickey).` The operator saw the same refusal.
+  - Found here, fixed outside Step 8 in dce126e: the gitlab_runner `Template config.toml` task had neither `no_log` nor `diff: false`, so a `--diff` run that changed config.toml would have printed the runner tokens. It reported ok in this demo, so nothing was printed. The same gap held for docker_host's .env and blackbox.yml renders. All three now set `diff: false`, guarded by scripts/test_secret_renders_hide_diff.py.
+
 ## Completed Steps
 - Step 1 — VM 112 infrastructure: DONE 2026-11-18. Code rows 74a3, 34d8, f0f5, 80c0, 9423, justfile-play-youtrack (5542232), a5b5; gate fcc7 closed by the operator after the live checks above (hosts.yml a77f11e).
 - Step 2 — `youtrack` role core: DONE 2026-11-18. Code rows 0b6c (ca7dec3), 5b46 (ff3748c), 6f79 (6073c7d), 5002 (7ef6851), 65e2 (f8db20c), 81c5 (5c8e7b5), 73f3 (ee0a6ae); gate 824d closed by the operator after the live checks above (D4 and D11 recorded). Follow-ups f986 and 59ac filed.
+- Step 8 — VM 120 adopts `vm_harden`: DONE 2026-12-11. Code rows 3dfe (241f341) and e920 (c5f7a2e); main fast-forwarded per DEC-018; gate c3f3 closed after the operator's demo (evidence under Verification Notes).
 
 ## Step 1 wave — row status
 - DONE: vm-harden-role (task-1794955091-74a3) — commit 7f1b16b, review.passed (guard 11/11, ansible-lint OK, runner role diff empty).
@@ -601,3 +614,7 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 - Blocked on the operator: b44a (Hub hardening, C10 monitors, drills, D12), 8f94 (GitLab linking), aa0d (D5/D13/D14), c3f3 (runner demo), then 49ab (exit review).
 - c3f3 first step (DEC-018): fast-forward main to youtrack-eval (main was at da12877 at this park), then `just play-runner --check --diff`.
 - Resume: run a gate, record the result here, close its task, then `ralph run --continue`.
+
+## Operator note (2026-12-11T14:28Z; gate c3f3 closed, Step 8 DONE)
+- **Gate c3f3 CLOSED.** The operator ran the demo from main (e5c47be, pushed). Results: dry run changed=2 (the drop-in comment line plus the sshd restart it triggers); first play changed=2; second play changed=0. A password SSH to .120 is refused. Evidence is under Verification Notes. Step 8 is in Completed Steps.
+- Remaining gates: b44a, 8f94, aa0d, then the 49ab exit review; c59d and DEC-014 stay deferred. No builder row is open, so a `--continue` now would only park again.
