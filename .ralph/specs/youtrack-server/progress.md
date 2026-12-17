@@ -1,13 +1,13 @@
 # Progress: YouTrack Server on VM 112
 
 ## Current Step
-Step 8 code half DONE (`task-1796754548-3dfe`, 241f341, review.passed 2026-12-08). Its leftovers row `runner-vm-harden-leftovers` (`task-1796755186-e920`) is closed (c5f7a2e, 224deb4). No code rows are open. Gate c3f3 closed 2026-12-11, so Step 8 is DONE. Everything still open is an operator gate (b44a, 8f94, aa0d, 49ab; c59d deferred), so the queue is empty for the builder.
+Step 8 code half DONE (`task-1796754548-3dfe`, 241f341, review.passed 2026-12-08). Its leftovers row `runner-vm-harden-leftovers` (`task-1796755186-e920`) is closed (c5f7a2e, 224deb4). No code rows are open. Gate c3f3 closed 2026-12-11, so Step 8 is DONE. Everything still open is an operator gate (ac06 DEC-019 public name switch, b44a, 8f94, aa0d, 49ab; c59d deferred), so the queue is empty for the builder.
 Loop-scoping note: rows from earlier loops are invisible to a bare `ralph tools task ready`; use `--all` (`task show`/`task start <id>` are not scoped).
 Steps 1, 2, 3 code DONE (C4c live half: gate 1484 closed 2026-11-18); Steps 5-7 code rows done, gates open; Step 8 DONE (gate c3f3 closed 2026-12-11); Step 4 split (b44a live, c59d deferred); Step 9 gates blocked (see Completed Steps and the notes below).
 
 ## Active Wave
 - None. The last routed wave (e920, closed 224deb4) is done and no further builder row is ready.
-- Operator gates (not routed): b44a, 8f94, aa0d, 49ab; c59d deferred. c3f3 closed 2026-12-11 (Verification Notes).
+- Operator gates (not routed): ac06 (DEC-019 public name switch), b44a, 8f94, aa0d, 49ab; c59d deferred. c3f3 closed 2026-12-11 (Verification Notes).
 
 ## Verification Notes
 (Builders append: task key → guard file, mutants tried and the FAIL line each produced, `just test` summary line, commit SHA.)
@@ -618,3 +618,9 @@ just test: 66/67; the one fail is scripts/test_plex_latency_runbook_shape.py (lo
 ## Operator note (2026-12-11T14:28Z; gate c3f3 closed, Step 8 DONE)
 - **Gate c3f3 CLOSED.** The operator ran the demo from main (e5c47be, pushed). Results: dry run changed=2 (the drop-in comment line plus the sshd restart it triggers); first play changed=2; second play changed=0. A password SSH to .120 is refused. Evidence is under Verification Notes. Step 8 is in Completed Steps.
 - Remaining gates: b44a, 8f94, aa0d, then the 49ab exit review; c59d and DEC-014 stay deferred. No builder row is open, so a `--continue` now would only park again.
+
+## Operator note (2026-12-17T02:39Z; DEC-019 public name youtrack -> track, built outside the loop)
+- **DEC-014 un-deferred as DEC-019 (operator):** the public name becomes `track.yoonnation.com`; the tailnet name `youtrack.comet-wrasse.ts.net` (`svc:youtrack`) stays. The operator's agent built the code directly in 5d370d6, not as a loop row: the base URL, the Traefik host for both youtrack routers, and the bootstrap DEFAULT_BASE. The old name only redirects: routers `youtrack-legacy` and `-web` bind `noop@internal`, with a permanent redirectRegex keeping the path and query.
+- Guards (tests first, each red before the code): test_traefik_config_shape `youtrack.<domain> only redirects to the base URL host` (new); test_youtrack_runbook_shape `public name is track, old name only redirects` (new) plus three flipped pins; test_youtrack_role_shape base URL pin flipped; test_youtrack_bootstrap `DEFAULT_BASE equals youtrack_base_url` (new). The existing route test already derives the router host from youtrack_base_url. 12 mutants red, a comment-only control green, restored with /bin/cp -f. Measured on the pinned traefik:v3.7.5 locally (DEC-019 lists the results).
+- **Gate ac06 (`task-1797475196-ac06`) filed, operator-only:** the runbook's "Public name (DEC-019)" steps, items 1-8 in order, then its checks. The plays run from main. Not a loop row; 49ab names it done or pending.
+- Older entries above keep the old name as history.
