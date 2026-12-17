@@ -43,10 +43,10 @@
 
 ## Remaining
 
-Updated 2026-12-12, after Step 11 (hairpin measured: blocked; no code).
+Updated 2026-12-17: gate f476 waived (see the entry at the end).
 
 - Live: Steps 1–11. Tofu runs from the main checkout only (its state, serial 37, holds VM 120 and its firewall objects; `terraform_data.gitlab_runner_operator_keys` was renamed to `service_vm_operator_keys` by a `moved` block on main). This worktree no longer keeps a state copy.
-- Open operator GATE: f476 (Step 12e GitLab UI walkthrough).
+- Open operator GATEs: none. f476 (Step 12e GitLab UI walkthrough) was waived by the operator on 2026-12-17 and closed without running.
 - Not yet filed:
   - Step 13 monitoring code and the `play-docker-host` gate (Step 11 took the blocked branch, so the recipe lands in Step 13). The firewall already admits `:9100`/`:9252` from .111.
   - The Step 12 cross-check of Steps 2–11, now unblocked.
@@ -114,3 +114,4 @@ Chose (a): cut the remaining Step 12 rows now as docs-only work: 12b compromise 
   - Finding on 2026-11-19, outside the plan's branches: the Cloudflare tunnel path. Tunnel traffic reaches Traefik from cloudflared (172.18.0.13, inside 172.16.0.0/12), so Access is the only gate. From VM 120, whoami (200), grafana (/login), uptime (/dashboard) and prometheus (`/-/healthy` and `/api/v1/status/buildinfo` 200, no auth) had no Access in front; traefik and home redirected to Access. Prometheus runs without lifecycle or admin API, so the exposure was read-only. The operator added the Access applications in the Zero Trust dashboard. On 2026-12-12 all seven hosts return 302 to `mute-sun-0c20.cloudflareaccess.com` from VM 120 and from the container.
   - Runbook: the Hairpin section now records the measured outcome, the evidence table, the capture command, a re-check for router changes, and the tunnel-path check. Guard `test_hairpin_body` flipped from "states the probe and the outcomes" to "records the measured outcome": dated lead and no "not yet measured", `**blocked**` in the lead, table rows by cell identity (internal 403, plex 200, admin ports closed), capture showing the source rewrite, a container vantage, the router re-check, and Access as the tunnel path's only gate. Runbook shape 18/18. 13 mutants all red, each on its own arm: the HEAD runbook (9 arms), and one each for the lead saying open, internal row 200, plex row 403, admin ports open, source kept, tunnel claim gone, "not yet measured" back, no container vantage, undated lead, router re-check dropped, internal row duplicated, and the capture removed.
   - Not covered: the block depends on the router's hairpin SNAT. A router that kept the source (.120) would be admitted; the runbook's re-check exists for that case.
+- Gate f476 (Step 12e) waived, 2026-12-17: the operator chose to close the GitLab UI walkthrough of the runbook's Rotate a token section without running it. Task closed; nothing in GitLab was opened or rotated. Not verified as a result: that the runner page's Reset token control is where and what the runbook says. The rest of the section rests on earlier evidence: the ID-based endpoint is the one the plan chose, `test_references_resolve` (12g) checks that `just play-runner` and the vault file path exist, the vault key is the one `config.toml.j2` reads, and `gitlab-runner verify` passed at Step 9. If a real rotation ever finds the UI path differs, fix the runbook then.
