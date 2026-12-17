@@ -25,7 +25,7 @@ http:
     # only, and frameDeny must stay absent (guarded).
     # X-Forwarded-Port is pinned with Proto: on the :80 tunnel twin Traefik sends
     # Port 80, and Hub's /hub/api/rest/oauth2/auth then 303s to
-    # https://youtrack.<domain>:80/hub/auth/login (TLS to a plain port; the browser
+    # https://track.<domain>:80/hub/auth/login (TLS to a plain port; the browser
     # fails). Measured on VM 112 2026-11-18: Port 80 -> ":80", Port 443 or absent -> clean.
     youtrack-headers:
       headers:
@@ -42,6 +42,17 @@ http:
         customRequestHeaders:
           X-Forwarded-Proto: https
           X-Forwarded-Port: "443"
+
+    # DEC-019: YouTrack's public name moved from youtrack.<domain> to track.<domain>
+    # (browser autofill confused youtrack with youtube). The old name only
+    # redirects, keeping the path and query; permanent so browsers update their
+    # history. Only the youtrack-legacy routers use it, so the regex need not name
+    # the host.
+    youtrack-legacy-redirect:
+      redirectRegex:
+        regex: "^https?://[^/]+(.*)"
+        replacement: "https://track.{{ domain }}${1}"
+        permanent: true
 
     # LAN + Tailscale (v4/v6) + the broad Docker private range. Internal routers
     # (whoami, extras) carry this so they are reachable on the LAN/Tailscale and
@@ -128,7 +139,7 @@ http:
     # YouTrack (VM 112), internal-only, routed here because it is not in Docker.
     # headers: youtrack-headers, never security-headers (frameDeny breaks it).
     youtrack:
-      rule: "Host(`youtrack.{{ domain }}`) || Host(`{{ docker_host_youtrack_tsnet_host }}`)"
+      rule: "Host(`track.{{ domain }}`) || Host(`{{ docker_host_youtrack_tsnet_host }}`)"
       entryPoints:
         - websecure
       service: youtrack
@@ -140,13 +151,38 @@ http:
 
     # Plain-HTTP twin the Cloudflare tunnel enters on (edge-terminated TLS, no tls).
     youtrack-web:
-      rule: "Host(`youtrack.{{ domain }}`) || Host(`{{ docker_host_youtrack_tsnet_host }}`)"
+      rule: "Host(`track.{{ domain }}`) || Host(`{{ docker_host_youtrack_tsnet_host }}`)"
       entryPoints:
         - web
       service: youtrack
       middlewares:
         - internal-allowlist@file
         - youtrack-headers@file
+
+    # The old public name (DEC-019): redirect only. noop@internal, never the
+    # youtrack backend, so it cannot serve YouTrack under a host the base URL does
+    # not name. websecure for a hosts-entry LAN client, -web for the tunnel.
+    # Remove both, with the tunnel hostname and the Access domain, once nothing
+    # uses the old name.
+    youtrack-legacy:
+      rule: "Host(`youtrack.{{ domain }}`)"
+      entryPoints:
+        - websecure
+      service: noop@internal
+      middlewares:
+        - internal-allowlist@file
+        - youtrack-legacy-redirect@file
+      tls:
+        certResolver: "{{ acme_resolver }}"
+
+    youtrack-legacy-web:
+      rule: "Host(`youtrack.{{ domain }}`)"
+      entryPoints:
+        - web
+      service: noop@internal
+      middlewares:
+        - internal-allowlist@file
+        - youtrack-legacy-redirect@file
 
   services:
     youtrack:

@@ -80,6 +80,45 @@ def test_architecture_body() -> bool:
     return _report(not bad, f"architecture section states the topology and the go-live gate (missing: {bad})")
 
 
+def test_public_name_rename() -> bool:
+    """DEC-019: the public name is track.yoonnation.com; the old name only redirects.
+
+    The one-time steps sit in `### Public name (DEC-019)` under Architecture and
+    gates, as numbered items in the order that never leaves a hostname open: the
+    Access app gains the domain before the tunnel hostname exists, Protect with
+    Access follows the hostname, and Hub learns the URL before the base URL moves.
+    The old name appears nowhere else in the runbook, so a later edit cannot quietly
+    point an operator back at it.
+    """
+    body = _body()
+    s = _sub(_section(body, "Architecture and gates"), "Public name (DEC-019)")
+    items = re.findall(r"^\d+\.\s(.*?)(?=^\d+\.\s|\Z)", s, re.M | re.S)
+    order = [
+        r"track\.yoonnation\.com.{0,80}Access app|Access app.{0,80}track\.yoonnation\.com",
+        r"public hostname `track`",
+        r"Protect with Access",
+        r"Hub",
+        r"--limit docker_host",
+        r"just play-youtrack",
+        r"hosts entry",
+        r"Uptime-Kuma",
+    ]
+    where = []
+    for pat in order:
+        hit = next((i for i, it in enumerate(items) if re.search(pat, it, re.S)), -1)
+        where.append(hit)
+    outside = body.replace(s, "") if s else body
+    checks = {
+        "subsection exists": bool(s.strip()),
+        "steps named, one item each, in order": all(w >= 0 for w in where) and where == sorted(where) and len(set(where)) == len(where),
+        "old name redirects (path kept)": re.search(r"youtrack\.yoonnation\.com.{0,120}redirect", s, re.S) is not None,
+        "tailnet name unchanged (svc:youtrack stays)": "youtrack.comet-wrasse.ts.net" in s and "svc:youtrack" in s,
+        "old public name absent outside the subsection": "youtrack.yoonnation.com" not in outside,
+        "architecture names the new public URL": "https://track.yoonnation.com" in _section(body, "Architecture and gates").replace(s, ""),
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"public name is track, old name only redirects (failing: {bad}; item hits {where})")
+
 def test_first_install_body() -> bool:
     s = _section(_body(), "First install")
     cmds = ["just apply", "just gen-inventory", "just play-youtrack"]
@@ -133,7 +172,7 @@ def _sub(body: str, title: str) -> str:
 
 def test_first_install_identity_route() -> bool:
     s = _section(_body(), "First install")
-    pos = [s.find(x) for x in ("--limit docker_host", "192.168.1.111 youtrack.yoonnation.com", "C5", "### Identity")]
+    pos = [s.find(x) for x in ("--limit docker_host", "192.168.1.111 track.yoonnation.com", "C5", "### Identity")]
     # The C4c numbered step alone: the ts.net URL also appears under Agent access,
     # so a section-wide search would pass with the C4c step naming any host.
     c4c_m = re.search(r"^\d+\. C4c\b.*?(?=^\d+\. |^### |\Z)", s, re.M | re.S)
@@ -174,7 +213,7 @@ def test_identity_ordering() -> bool:
 def test_break_glass_body() -> bool:
     s = _section(_body(), "Break-glass")
     checks = {
-        "hosts entry line": re.search(r"^\s*192\.168\.1\.111 youtrack\.yoonnation\.com\s*$", s, re.M) is not None,
+        "hosts entry line": re.search(r"^\s*192\.168\.1\.111 track\.yoonnation\.com\s*$", s, re.M) is not None,
         "admin + TOTP": re.search(r"vault \(the yoonda admin made in C5", s) is not None and "TOTP" in s,
         "non-default admin spelling gone from the whole runbook (DEC-008)": "non-default admin" not in _body(),
         "no C4a / split DNS (DEC-004 stays)": "C4a" not in s and "split" not in s.lower(),
@@ -232,7 +271,7 @@ def test_agent_access_body() -> bool:
         "subsection exists": bool(s.strip()),
         "env-expansion form": '"Authorization": "Bearer ${YT_MCP_TOKEN}"' in s and ".mcp.json" in s,
         "headersHelper alternative": "headersHelper" in s,
-        "endpoints: LAN hosts entry and ts.net": "https://youtrack.yoonnation.com/mcp" in s
+        "endpoints: LAN hosts entry and ts.net": "https://track.yoonnation.com/mcp" in s
         and "https://youtrack.comet-wrasse.ts.net/mcp" in s,
         "no literal token on the command line": re.search(r"never .{0,60}command line", low, re.S) is not None
         and "~/.claude.json" in s,
@@ -368,6 +407,7 @@ def main() -> int:
         test_heading_order_and_uniqueness(),
         test_no_empty_sections(),
         test_architecture_body(),
+        test_public_name_rename(),
         test_first_install_body(),
         test_firewall_rollback_body(),
         test_upgrade_restore_body(),

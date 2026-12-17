@@ -56,7 +56,7 @@ def test_scalar_values() -> bool:
         "youtrack_root": "/srv/youtrack",
         "youtrack_uid": "13001",
         "youtrack_gid": "13001",
-        "youtrack_base_url": "https://youtrack.yoonnation.com",
+        "youtrack_base_url": "https://track.yoonnation.com",
         "youtrack_listen_port": "8080",
         "youtrack_stop_grace": "60s",
         "youtrack_allow_upgrade": "false",

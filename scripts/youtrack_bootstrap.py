@@ -39,7 +39,7 @@ import yaml
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_VARS = REPO_ROOT / "ansible" / "group_vars" / "youtrack" / "vars.yml"
-DEFAULT_BASE = "https://youtrack.yoonnation.com"
+DEFAULT_BASE = "https://track.yoonnation.com"
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 

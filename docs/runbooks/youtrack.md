@@ -20,13 +20,61 @@ whose body says "not yet written" belongs to a later step.
 ## Architecture and gates
 
 YouTrack runs as the official Docker image on VM 112 (`192.168.1.112`), behind
-the existing Traefik on CT 111 at `https://youtrack.yoonnation.com`. It is never
+the existing Traefik on CT 111 at `https://track.yoonnation.com`. It is never
 directly reachable from the internet. VM 112 can reach the internet but no LAN
 host except the router's DNS; CT 111 polls it, so VM 112 holds no monitoring
 credential.
 
 `just play-youtrack` is ungated while the instance is under evaluation. It
 becomes gated after go-live: from then on it is operator-run only.
+
+### Public name (DEC-019)
+
+The public name is `track.yoonnation.com` since 2026-12-17. It was
+`youtrack.yoonnation.com`, which browser autofill confused with youtube; that
+name stays for a while and only redirects. Traefik's `youtrack-legacy` routers
+answer it with a 301 (308 for non-GET) to the same path and query on
+`https://track.yoonnation.com`, and never reach YouTrack. The tailnet name is
+unchanged, `youtrack.comet-wrasse.ts.net` (`svc:youtrack`), so the phone app
+and agent MCP configs need nothing.
+
+The one-time switch, operator-run, in this order (no hostname is ever without
+Access):
+
+1. In Zero Trust, add `track.yoonnation.com` as a second domain on the existing
+   YouTrack Access app (C1), keeping the old domain. The same app keeps its
+   AUD, so the tunnel's check of it does not change.
+2. Add the tunnel public hostname `track` -> `http://traefik:80`, beside the
+   existing `youtrack` one.
+3. Turn on Protect with Access on that hostname, with the same team name and
+   AUD as the `youtrack` one.
+4. Add `https://track.yoonnation.com` to Hub's YouTrack service URLs, beside
+   the ts.net URL. After step 6, check that the service's home URL reads the
+   new name.
+5. `ansible-playbook site.yml --limit docker_host` (from `ansible/`): the
+   youtrack routers move to `track` and the redirect routers appear.
+6. `just play-youtrack`: the base URL changed, so `configure
+   --base-url=https://track.yoonnation.com` runs again and restarts the
+   container once.
+7. On LAN machines change the hosts entry to
+   `192.168.1.111 track.yoonnation.com youtrack.yoonnation.com` (the old name
+   only while it redirects).
+8. Point the Uptime-Kuma Access-guard monitor (C10) at
+   `https://track.yoonnation.com/`, and update bookmarks.
+
+Then check:
+- Off-LAN, `curl -sI https://track.yoonnation.com/` and the same for the old
+  name both answer a 30x to `cloudflareaccess.com` (Access runs before the
+  redirect).
+- From a LAN machine, `curl -sI https://track.yoonnation.com/` shows
+  SAMEORIGIN and HSTS, and
+  `curl -sI https://youtrack.yoonnation.com/issues` answers 301 with
+  `location: https://track.yoonnation.com/issues`.
+- A browser sign-in at `https://track.yoonnation.com` returns to the new name.
+
+Retire the old name after the exit review, once nothing uses it: the
+`youtrack-legacy` routers and their middleware, the tunnel hostname `youtrack`,
+its Access domain, Hub's old URL and the hosts-entry alias.
 
 ## First install
 
@@ -45,10 +93,10 @@ Operator-run, in this order:
    ts.net node, C4c below):
 
    ```
-   192.168.1.111 youtrack.yoonnation.com
+   192.168.1.111 track.yoonnation.com
    ```
 
-7. C5: from that LAN machine open `https://youtrack.yoonnation.com` and run the wizard. Confirm the
+7. C5: from that LAN machine open `https://track.yoonnation.com` and run the wizard. Confirm the
    base URL; create the admin account `yoonda` (display name David, email = the
    operator's Access email; login, password and TOTP recovery codes go to the
    vault; DEC-008); guest off; statistics off; Free Plan
@@ -67,7 +115,7 @@ Operator-run, in this order:
    2. Approve the host for `svc:youtrack` on the admin console Services page,
       unless `autoApprovers.services` already covers `tag:ct111`.
    3. Add `https://youtrack.comet-wrasse.ts.net` to Hub's YouTrack service URLs
-      (the base URL stays `https://youtrack.yoonnation.com`). If the C2 OIDC
+      (the base URL stays `https://track.yoonnation.com`). If the C2 OIDC
       app exists, also add the URL there as a second redirect URL; while OIDC
       is deferred (DEC-011) the OIDC gate adds it instead.
    4. From an off-LAN tailnet device,
@@ -85,8 +133,8 @@ Operator-run, in this order. Do not skip ahead: an Access app that does not
 exist yet cannot protect anything, and a tunnel route without it is open.
 
 1. C1, create the Access app first: a self-hosted Access app for
-   `youtrack.yoonnation.com` (Google + OTP, MFA, Allow = the operator's email).
-2. C1, then the tunnel public hostname `youtrack` -> `http://traefik:80`.
+   `track.yoonnation.com` (Google + OTP, MFA, Allow = the operator's email).
+2. C1, then the tunnel public hostname `track` -> `http://traefik:80`.
 3. C1, last: turn on **Protect with Access** on that hostname (team name and
    this app's AUD). Protect with Access comes after the app exists and after
    the hostname exists; with it on, a missing or mistyped app fails closed
@@ -108,7 +156,7 @@ exist yet cannot protect anything, and a tunnel route without it is open.
    DEC-017).
 6. C10: in Uptime-Kuma add the liveness monitor on
    `http://192.168.1.112:8080/` and the Access-guard monitor on
-   `https://youtrack.yoonnation.com/` (expects a 30x to `cloudflareaccess.com`,
+   `https://track.yoonnation.com/` (expects a 30x to `cloudflareaccess.com`,
    redirects not followed).
 
 ### Bootstrap
@@ -160,7 +208,7 @@ human account (a missing login is a drift row, exit 2) and never prints the
 Operator-run (C7). Claude Code reaches YouTrack as the `agent` user through
 `/mcp`, with a named permanent token that lives only in the client's secret
 store. Agents connect from a LAN machine (the hosts entry in First install,
-`https://youtrack.yoonnation.com/mcp`) or from a tailnet laptop
+`https://track.yoonnation.com/mcp`) or from a tailnet laptop
 (`https://youtrack.comet-wrasse.ts.net/mcp`). Token auth involves no redirects, so
 neither needs more.
 
@@ -189,7 +237,7 @@ Read User Basic permission is required":
      "mcpServers": {
        "youtrack": {
          "type": "http",
-         "url": "https://youtrack.yoonnation.com/mcp",
+         "url": "https://track.yoonnation.com/mcp",
          "headers": { "Authorization": "Bearer ${YT_MCP_TOKEN}" }
        }
      }
@@ -241,7 +289,7 @@ service token, can reach. Do the steps in this order.
 2. In YouTrack create the VCS integration LUMO <-> `lumologic/lumologic`:
    attach-only, branch references on.
 3. Read the real webhook URL in GitLab *Settings > Webhooks*. The working
-   assumption is `https://youtrack.yoonnation.com/api/vcsHooksReceiver/gitlab/<integration-id>`
+   assumption is `https://track.yoonnation.com/api/vcsHooksReceiver/gitlab/<integration-id>`
    (unverified on 2026.2); the path you read there is the measured path, and it
    is what the Service Auth app below must scope to. Write it back to
    `.agents/planning/2026-11-17-youtrack-server/research/gitlab-integration.md`.
@@ -402,10 +450,10 @@ the hosts entry below, or from a tailnet device at
    Traefik on the LAN and skips the tunnel:
 
    ```
-   192.168.1.111 youtrack.yoonnation.com
+   192.168.1.111 track.yoonnation.com
    ```
 
-2. Open `https://youtrack.yoonnation.com` and sign in with the admin username
+2. Open `https://track.yoonnation.com` and sign in with the admin username
    and password from the vault (the yoonda admin made in C5, DEC-008), then the
    TOTP code. Use a recovery code if the authenticator is lost. The Hub login
    form is throttled, so do not retry fast; wait out the lockout.
@@ -440,7 +488,7 @@ VM would then run exposed.
 
 ### Access-guard monitor is red
 
-The Access-guard monitor expects `https://youtrack.yoonnation.com/` to answer
+The Access-guard monitor expects `https://track.yoonnation.com/` to answer
 with a 30x to `cloudflareaccess.com`. Red means that redirect is gone, so
 YouTrack may be reachable without Cloudflare Access: treat it as an exposure,
 not as an outage. In particular, if the monitor got a 200 (not the 30x), that is

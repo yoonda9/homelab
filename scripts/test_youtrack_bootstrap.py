@@ -620,6 +620,18 @@ def test_mutant_no_ring_check_reds() -> bool:
     return _report(p.returncode == 0, f"without the ringId check an orphan user passes as ok (rc={p.returncode})")
 
 
+def test_default_base_equals_role_base_url() -> bool:
+    """The script's DEFAULT_BASE is the role's youtrack_base_url (DEC-019 moved both
+    to track.yoonnation.com); a bare run must not talk to the old, redirect-only name."""
+    import re
+    script = re.search(r'(?m)^DEFAULT_BASE = "([^"]+)"\s*$', SCRIPT.read_text())
+    role = re.search(
+        r"(?m)^youtrack_base_url:\s*(\S+)\s*$",
+        (REPO_ROOT / "ansible" / "roles" / "youtrack" / "defaults" / "main.yml").read_text(),
+    )
+    got, want = script and script.group(1), role and role.group(1)
+    return _report(bool(got) and got == want, f"DEFAULT_BASE equals youtrack_base_url (script={got}, role={want})")
+
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     results = [t() for t in tests]
