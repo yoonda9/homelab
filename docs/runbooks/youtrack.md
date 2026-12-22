@@ -71,8 +71,8 @@ Then check:
 
 Retiring the old name: the tunnel hostname `youtrack` and its Access domain
 were removed on 2026-12-22, then the `youtrack-legacy` routers and their
-middleware. Hub's old service URL and any LAN hosts-entry alias for the old
-name are removed by hand.
+middleware, and Hub's old service URL. Any LAN hosts-entry alias for the old
+name is removed by hand.
 
 ## First install
 
@@ -497,6 +497,15 @@ anyone the internal allowlist admits. Check the Access app and its policy, then 
 with Access** is still on for the tunnel hostname. A 403 from cloudflared is the
 fail-closed state (safe, but the app is broken). Restore the app or policy and
 run the check again.
+
+### Hub's service URLs are greyed out
+
+Hub marks the YouTrack service `immutable`, so its admin page (Server settings
+-> Services -> YouTrack) greys out Base URLs and Redirect URIs, even for an
+admin. Change them over Hub's REST API instead, with a temporary token that has
+the YouTrack Administration scope: read the service first, then
+`POST /hub/api/rest/services/<id>?fields=baseUrls,redirectUris` with the edited
+lists, read it back, and revoke the token.
 
 Other troubleshooting entries are not yet written (Step 9).
 
