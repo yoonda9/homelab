@@ -9,7 +9,7 @@ youtrack_uid: 13001
 youtrack_gid: 13001
 
 # Must equal the Traefik Host() rule. track, not youtrack (DEC-019): browser
-# autofill confused youtrack with youtube; the old name only redirects.
+# autofill confused youtrack with youtube; the old name was retired 2026-12-22.
 youtrack_base_url: https://track.yoonnation.com
 # Must equal the firewall dport and docker_host_youtrack_url.
 youtrack_listen_port: 8080

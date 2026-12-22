@@ -81,7 +81,7 @@ def test_architecture_body() -> bool:
 
 
 def test_public_name_rename() -> bool:
-    """DEC-019: the public name is track.yoonnation.com; the old name only redirects.
+    """DEC-019: the public name is track.yoonnation.com; the old name is retired.
 
     The one-time steps sit in `### Public name (DEC-019)` under Architecture and
     gates, as numbered items in the order that never leaves a hostname open: the
@@ -111,13 +111,15 @@ def test_public_name_rename() -> bool:
     checks = {
         "subsection exists": bool(s.strip()),
         "steps named, one item each, in order": all(w >= 0 for w in where) and where == sorted(where) and len(set(where)) == len(where),
-        "old name redirects (path kept)": re.search(r"youtrack\.yoonnation\.com.{0,120}redirect", s, re.S) is not None,
+        # Retired 2026-12-22: the subsection must say so and stop calling it live.
+        "old name retired": re.search(r"youtrack\.yoonnation\.com.{0,200}retired", s, re.S) is not None,
+        "old name no longer said to redirect": re.search(r"only redirects|stays for a while", s) is None,
         "tailnet name unchanged (svc:youtrack stays)": "youtrack.comet-wrasse.ts.net" in s and "svc:youtrack" in s,
         "old public name absent outside the subsection": "youtrack.yoonnation.com" not in outside,
         "architecture names the new public URL": "https://track.yoonnation.com" in _section(body, "Architecture and gates").replace(s, ""),
     }
     bad = [k for k, v in checks.items() if not v]
-    return _report(not bad, f"public name is track, old name only redirects (failing: {bad}; item hits {where})")
+    return _report(not bad, f"public name is track, old name retired (failing: {bad}; item hits {where})")
 
 def test_first_install_body() -> bool:
     s = _section(_body(), "First install")

@@ -622,7 +622,7 @@ def test_mutant_no_ring_check_reds() -> bool:
 
 def test_default_base_equals_role_base_url() -> bool:
     """The script's DEFAULT_BASE is the role's youtrack_base_url (DEC-019 moved both
-    to track.yoonnation.com); a bare run must not talk to the old, redirect-only name."""
+    to track.yoonnation.com); a bare run must not talk to the old, retired name."""
     import re
     script = re.search(r'(?m)^DEFAULT_BASE = "([^"]+)"\s*$', SCRIPT.read_text())
     role = re.search(

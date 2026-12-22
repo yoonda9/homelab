@@ -9821,79 +9821,39 @@ def test_web_twins_double_their_websecure_sibling() -> bool:
     return ok
 
 
-def test_youtrack_legacy_redirect() -> bool:
-    """DEC-019: the old public name `youtrack.<domain>` only redirects to the new one.
+# DEC-019's old public name and the objects that served it, retired 2026-12-22.
+YOUTRACK_RETIRED_HOST = "youtrack.{{ domain }}"
+YOUTRACK_RETIRED_OBJECTS = ("youtrack-legacy", "youtrack-legacy-web", "youtrack-legacy-redirect")
 
-    YouTrack moved to `track.<domain>` (browser autofill confused youtrack with
-    youtube). The old name keeps two routers, `youtrack-legacy` (websecure, for a
-    hosts-entry LAN client) and its `-web` twin (the tunnel's :80 entry), so old
-    links still land. Both:
-      - answer exactly {youtrack.<domain>}, which is neither the base URL's host
-        (a self-redirect would loop) nor a host the live YouTrack routers answer;
-      - carry internal-allowlist and the youtrack-legacy-redirect middleware;
-      - bind `noop@internal`, never the youtrack backend, so the old name cannot
-        serve YouTrack under a host its base URL does not name, even with the
-        redirect line lost;
-      - websecure has a certResolver, the twin has no tls.
-    The middleware is a redirectRegex that keeps the path and query and targets
-    https://<host of youtrack_base_url>, permanent.
+
+def test_youtrack_old_name_retired() -> bool:
+    """DEC-019: the old public name `youtrack.<domain>` is retired, not redirected.
+
+    YouTrack moved to `track.<domain>`. The old name redirected there through two
+    `youtrack-legacy` routers until 2026-12-22, when its tunnel hostname and Access
+    domain went and the routers followed. This replaces the guard that pinned that
+    redirect: no file-provider router and no compose label may answer the old host,
+    and no router or middleware of the old name may be defined. It reads the router
+    list, and an unreadable one is RED, so a tree it cannot parse cannot pass.
     """
     dynamic = _strip_comments(_read(DYNAMIC))
-    dom = re.search(r'(?m)^domain:\s*(\S+)\s*$', _read(ANSIBLE / "group_vars" / "all" / "vars.yml"))
-    base = re.search(
-        r'(?m)^youtrack_base_url:\s*https://([^/\s]+)',
-        _read(ANSIBLE / "roles" / "youtrack" / "defaults" / "main.yml"),
+    compose = _strip_comments(_read(COMPOSE))
+    routers = _dynamic_router_names(dynamic)
+    answering = [
+        r for r in routers if YOUTRACK_RETIRED_HOST in _rule_hosts(_router_rule(_router_block(dynamic, r)))
+    ]
+    label_hosts = re.findall(r"Host\(`youtrack\.\{\{\s*domain\s*\}\}`\)", compose)
+    defined = [
+        n for n in YOUTRACK_RETIRED_OBJECTS
+        if _router_block(dynamic, n).strip() or _middleware_block(dynamic, n).strip()
+    ]
+    readable = "youtrack" in routers and "youtrack-web" in routers
+    ok = readable and not answering and not label_hosts and not defined
+    print(
+        f"{'OK' if ok else 'FAIL'}: youtrack.<domain> is retired (routers_read={len(routers)}, "
+        f"live_youtrack_routers={readable}, answering={answering}, "
+        f"compose_labels={len(label_hosts)}, still_defined={defined})"
     )
-    domain = dom.group(1) if dom else None
-    base_host = base.group(1) if base else None
-    legacy = f"youtrack.{domain}" if domain else None
-    failures = []
-    if not (domain and base_host):
-        failures.append(f"unreadable(domain={domain}, base={base_host})")
-
-    def rendered(block: str) -> frozenset:
-        return frozenset(h.replace("{{ domain }}", domain or "<unset>") for h in _rule_hosts(_router_rule(block)))
-
-    live = rendered(_router_block(dynamic, "youtrack")) | rendered(_router_block(dynamic, "youtrack-web"))
-    if legacy == base_host or legacy in live:
-        failures.append(f"legacy host {legacy} is still live (base={base_host}, live={sorted(live)})")
-    for name, tls in (("youtrack-legacy", True), ("youtrack-legacy-web", False)):
-        block = _router_block(dynamic, name)
-        if not block.strip():
-            failures.append(f"{name}:absent")
-            continue
-        got = rendered(block)
-        if got != frozenset([legacy]):
-            failures.append(f"{name}:Host({sorted(got)} vs {[legacy]})")
-        members = set(re.findall(r'(?m)^\s*-\s*(\S+)\s*$', block))
-        if not {"internal-allowlist@file", "youtrack-legacy-redirect@file"} <= members:
-            failures.append(f"{name}:middlewares({sorted(members)})")
-        if _block_scalar(block, "service") != "noop@internal":
-            failures.append(f"{name}:service({_block_scalar(block, 'service')})")
-        eps = re.findall(r'(?m)^\s*-\s*(web|websecure)\s*$', block)
-        if eps != (["websecure"] if tls else ["web"]):
-            failures.append(f"{name}:entryPoints({eps})")
-        has_resolver = re.search(r'(?m)^\s*certResolver:\s*"\{\{\s*acme_resolver\s*\}\}"\s*$', block) is not None
-        has_tls = re.search(r'(?m)^\s*tls:\s*$', block) is not None
-        if tls and not has_resolver:
-            failures.append(f"{name}:certResolver")
-        if not tls and has_tls:
-            failures.append(f"{name}:tls")
-    mw = _middleware_block(dynamic, "youtrack-legacy-redirect")
-    regex = re.search(r'(?m)^\s*regex:\s*"([^"]*)"\s*$', mw)
-    repl = re.search(r'(?m)^\s*replacement:\s*"([^"]*)"\s*$', mw)
-    want_repl = f"https://{base_host}${{1}}"
-    got_repl = repl.group(1).replace("{{ domain }}", domain or "<unset>") if repl else None
-    if re.search(r'(?m)^\s*redirectRegex:\s*$', mw) is None:
-        failures.append("redirect:not-redirectRegex")
-    if not regex or regex.group(1) != "^https?://[^/]+(.*)":
-        failures.append(f"redirect:regex({regex and regex.group(1)})")
-    if got_repl != want_repl:
-        failures.append(f"redirect:replacement({got_repl} vs {want_repl})")
-    if re.search(r'(?m)^\s*permanent:\s*true\s*$', mw) is None:
-        failures.append("redirect:permanent")
-    ok = not failures
-    print(f"{'OK' if ok else 'FAIL'}: youtrack.<domain> only redirects to the base URL host (failures={failures})")
     return ok
 
 def test_traefik_trusts_no_forwarded_headers() -> bool:
@@ -10448,7 +10408,7 @@ def main() -> int:
         test_tunnel_web_routers_present(),
         test_web_twins_double_their_websecure_sibling(),
         test_youtrack_route_shape(),
-        test_youtrack_legacy_redirect(),
+        test_youtrack_old_name_retired(),
         test_traefik_trusts_no_forwarded_headers(),
         test_templates_render_line_for_line(),
         test_no_undeclared_conditional_region(),

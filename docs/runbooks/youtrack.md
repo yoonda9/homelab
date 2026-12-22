@@ -32,15 +32,15 @@ live on 2026-12-17 (DEC-020), so it is operator-run only now.
 ### Public name (DEC-019)
 
 The public name is `track.yoonnation.com` since 2026-12-17. It was
-`youtrack.yoonnation.com`, which browser autofill confused with youtube; that
-name stays for a while and only redirects. Traefik's `youtrack-legacy` routers
-answer it with a 301 (308 for non-GET) to the same path and query on
-`https://track.yoonnation.com`, and never reach YouTrack. The tailnet name is
+`youtrack.yoonnation.com`, which browser autofill confused with youtube. That
+name redirected to track until it was retired on 2026-12-22: its tunnel
+hostname, its Access domain and Traefik's `youtrack-legacy` redirect routers
+are gone, so nothing answers it now. The tailnet name is
 unchanged, `youtrack.comet-wrasse.ts.net` (`svc:youtrack`), so the phone app
 and agent MCP configs need nothing.
 
-The one-time switch, operator-run, in this order (no hostname is ever without
-Access):
+The one-time switch, as it was run by the operator in this order (no hostname
+was ever without Access):
 
 1. In Zero Trust, add `track.yoonnation.com` as a second domain on the existing
    YouTrack Access app (C1), keeping the old domain. The same app keeps its
@@ -58,26 +58,21 @@ Access):
    --base-url=https://track.yoonnation.com` runs again and restarts the
    container once.
 7. On LAN machines change the hosts entry to
-   `192.168.1.111 track.yoonnation.com youtrack.yoonnation.com` (the old name
-   only while it redirects).
+   `192.168.1.111 track.yoonnation.com` (during the switch it also carried the
+   old name).
 8. Update bookmarks.
 
 Then check:
-- Off-LAN, `curl -sI https://track.yoonnation.com/` and the same for the old
-  name both answer a 30x to `cloudflareaccess.com` (Access runs before the
-  redirect).
+- Off-LAN, `curl -sI https://track.yoonnation.com/` answers a 30x to
+  `cloudflareaccess.com`.
 - From a LAN machine, `curl -sI https://track.yoonnation.com/` shows
-  SAMEORIGIN and HSTS, and
-  `curl -sI https://youtrack.yoonnation.com/issues` answers 301 with
-  `location: https://track.yoonnation.com/issues`.
+  SAMEORIGIN and HSTS.
 - A browser sign-in at `https://track.yoonnation.com` returns to the new name.
 
-Retire the old name after the exit review, once nothing uses it: the
-`youtrack-legacy` routers and their middleware, the tunnel hostname `youtrack`,
-its Access domain, Hub's old URL and the hosts-entry alias. The tunnel hostname
-and the Access domain went on 2026-12-22: the old name no longer resolves
-publicly, and only a LAN client with the hosts-entry alias still reaches the
-redirect.
+Retiring the old name: the tunnel hostname `youtrack` and its Access domain
+were removed on 2026-12-22, then the `youtrack-legacy` routers and their
+middleware. Hub's old service URL and any LAN hosts-entry alias for the old
+name are removed by hand.
 
 ## First install
 

@@ -203,7 +203,7 @@ Template (one entry per consequential decision, sequential IDs):
 - **Measured on the pinned traefik:v3.7.5** (local, rendered template, stand-in backend, 2026-12-17): track 200 with SAMEORIGIN and HSTS, and the backend sees Host track, X-Forwarded-Port 443, Proto https; ts.net 200; old name GET 301 with path and query kept, POST 308, HTTPS 301; unknown host 404; all four routers enabled.
 - **Operator steps:** runbook "Public name (DEC-019)": Access domain, tunnel hostname `track`, Protect with Access, Hub URL, then the CT 111 play and `just play-youtrack`, the hosts entry, Uptime-Kuma.
 - **Why now:** GitLab linking (8f94) and OIDC (c59d) have not landed, so no webhook URL, issue-link pattern or OIDC redirect URI names the old host yet.
-- **Retire the old name** after the 49ab exit review, once nothing uses it: the legacy routers and middleware, the tunnel hostname `youtrack`, its Access domain, Hub's old URL and the hosts-entry alias.
+- **Retire the old name** after the 49ab exit review, once nothing uses it: the legacy routers and middleware, the tunnel hostname `youtrack`, its Access domain, Hub's old URL and the hosts-entry alias. Done 2026-12-22 for the tunnel hostname, the Access domain and the legacy routers + middleware; Hub's old URL and the hosts-entry aliases are by hand.
 - **Confidence:** 90 (operator's call)
 - **Alternatives Considered:** rename the tailnet name as well (svc:track; repeats the four Tailscale console gates and re-points the phone app and MCP config); a clean cut with no redirect; file the rename as a loop row.
 - **Reversibility:** High until the old name is retired: revert the commit and replay both plays; the old hostname, Access domain and Hub URL are still in place.

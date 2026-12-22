@@ -43,17 +43,6 @@ http:
           X-Forwarded-Proto: https
           X-Forwarded-Port: "443"
 
-    # DEC-019: YouTrack's public name moved from youtrack.<domain> to track.<domain>
-    # (browser autofill confused youtrack with youtube). The old name only
-    # redirects, keeping the path and query; permanent so browsers update their
-    # history. Only the youtrack-legacy routers use it, so the regex need not name
-    # the host.
-    youtrack-legacy-redirect:
-      redirectRegex:
-        regex: "^https?://[^/]+(.*)"
-        replacement: "https://track.{{ domain }}${1}"
-        permanent: true
-
     # LAN + Tailscale (v4/v6) + the broad Docker private range. Internal routers
     # (whoami, extras) carry this so they are reachable on the LAN/Tailscale and
     # blocked from the WAN. 172.16.0.0/12 admits the Step-4 cloudflared hop's
@@ -158,31 +147,6 @@ http:
       middlewares:
         - internal-allowlist@file
         - youtrack-headers@file
-
-    # The old public name (DEC-019): redirect only. noop@internal, never the
-    # youtrack backend, so it cannot serve YouTrack under a host the base URL does
-    # not name. websecure for a hosts-entry LAN client, -web for the tunnel.
-    # Remove both, with the tunnel hostname and the Access domain, once nothing
-    # uses the old name.
-    youtrack-legacy:
-      rule: "Host(`youtrack.{{ domain }}`)"
-      entryPoints:
-        - websecure
-      service: noop@internal
-      middlewares:
-        - internal-allowlist@file
-        - youtrack-legacy-redirect@file
-      tls:
-        certResolver: "{{ acme_resolver }}"
-
-    youtrack-legacy-web:
-      rule: "Host(`youtrack.{{ domain }}`)"
-      entryPoints:
-        - web
-      service: noop@internal
-      middlewares:
-        - internal-allowlist@file
-        - youtrack-legacy-redirect@file
 
   services:
     youtrack:
