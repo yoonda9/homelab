@@ -86,9 +86,7 @@
     group: root
     mode: "0640"
 
-# --- Extras stack supporting config (Step 10). Prometheus/Grafana are mounted
-# read-only; the Homepage config dir is writable (it self-initializes skeleton
-# configs + logs at startup — see compose.yml.j2). ---
+# --- Extras stack supporting config (Step 10), all mounted read-only. ---
 - name: Create the extras config directories
   ansible.builtin.file:
     path: "{{ docker_host_project_dir }}/{{ item }}"
@@ -114,7 +112,6 @@
     - grafana/provisioning/datasources
     - grafana/provisioning/dashboards
     - grafana/dashboards
-    - homepage
     - blackbox
 
 # prometheus.yml is a READ-ONLY BIND MOUNT read once at start, so rendering it is
@@ -454,25 +451,6 @@
     owner: root
     group: root
     mode: "0640"
-
-- name: Render the Homepage service links
-  ansible.builtin.template:
-    src: homepage-services.yaml.j2
-    dest: "{{ docker_host_project_dir }}/homepage/services.yaml"
-    owner: root
-    group: root
-    mode: "0640"
-
-- name: Install the static Homepage config
-  ansible.builtin.copy:
-    src: "{{ item.src }}"
-    dest: "{{ docker_host_project_dir }}/homepage/{{ item.dest }}"
-    owner: root
-    group: root
-    mode: "0640"
-  loop:
-    - { src: homepage-settings.yaml, dest: settings.yaml }
-    - { src: homepage-widgets.yaml, dest: widgets.yaml }
 
 # The tailscale container's serve config (svc:youtrack). A directory bind mount that
 # containerboot watches, so it re-applies a changed serve.json by itself: there is

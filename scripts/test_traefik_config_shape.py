@@ -70,7 +70,6 @@ DYNAMIC = TEMPLATES / "dynamic.yml.j2"
 PROM_SCRAPE = TEMPLATES / "prometheus.yml.j2"
 ENV = TEMPLATES / "env.j2"
 TS_SERVE = TEMPLATES / "tailscale-serve.json.j2"
-HOMEPAGE_SERVICES = TEMPLATES / "homepage-services.yaml.j2"
 MISE = REPO_ROOT / "mise.toml"
 
 
@@ -982,12 +981,13 @@ def test_public_services_is_exactly_plex() -> bool:
     return ok
 
 
-# The four LAN/Tailscale-only extras (Step 10), in design §5 order.
-EXTRAS = ["homepage", "uptime-kuma", "grafana", "prometheus"]
+# The LAN/Tailscale-only extras (Step 10), in design §5 order. Step 10 shipped four;
+# homepage and uptime-kuma were removed on 2026-12-21 (RETIRED_SERVICES below).
+EXTRAS = ["grafana", "prometheus"]
 
 
 def test_extras_services_present() -> bool:
-    """Step-10: all four extras are compose services (docker-provider routed)."""
+    """Step-10: every extra is a compose service (docker-provider routed)."""
     compose = _read(COMPOSE)
     missing = [s for s in EXTRAS if re.search(rf'(?m)^\s{{2}}{re.escape(s)}:\s*$', compose) is None]
     ok = not missing
@@ -998,7 +998,7 @@ def test_extras_services_present() -> bool:
 def test_extras_internal_routers_allowlisted() -> bool:
     """Step-10: every extras router carries internal-allowlist + a var-driven resolver.
 
-    Each of the four routers must include the internal-allowlist middleware (Step-2
+    Each router must include the internal-allowlist middleware (Step-2
     migration from lan-allowlist) and select its certresolver from {{ acme_resolver }}
     (NOT a hard-coded le-http/le-dns-cf literal), so the Step-11 DNS-01 flip stays one
     variable and the internal split holds as the stack grows.
@@ -1030,7 +1030,7 @@ def test_extras_internal_routers_allowlisted() -> bool:
     # because a comment recording the pre-Step-11 `le-http` value was a FALSE RED on
     # a fully correct tree (row A10).
     hardcoded = re.search(
-        r'routers\.(?:homepage|uptime-kuma|grafana|prometheus)\.tls\.certresolver\s*=\s*le-(?:http|dns-cf)\b',
+        r'routers\.(?:grafana|prometheus)\.tls\.certresolver\s*=\s*le-(?:http|dns-cf)\b',
         _strip_comments(compose),
     ) is not None
     ok = not failures and not hardcoded
@@ -3811,7 +3811,7 @@ _WS_CONTROL_MARKER = re.compile(r'^[-+]|[-+]$')
 # THEM before Ansible evaluates the expression, so a newline in a value lands
 # inside a scalar and cannot manufacture a key.
 LINE_READ_TEMPLATES = (
-    COMPOSE, STATIC, DYNAMIC, PROM_SCRAPE, ENV, HOMEPAGE_SERVICES, BLACKBOX_CONFIG,
+    COMPOSE, STATIC, DYNAMIC, PROM_SCRAPE, ENV, BLACKBOX_CONFIG,
     PROM_RULES, TS_SERVE,
 )
 
@@ -8945,43 +8945,7 @@ def test_prometheus_render_is_world_read_only_unpaid() -> bool:
     return ok
 
 
-def test_homepage_allowed_hosts() -> bool:
-    """Step-10: homepage sets HOMEPAGE_ALLOWED_HOSTS=home.{{ domain }}.
-
-    gethomepage/homepage (v0.9.0+) rejects any request whose Host header is not
-    localhost and not listed in HOMEPAGE_ALLOWED_HOSTS. Reached ONLY through
-    Traefik on Host(`home.{{ domain }}`), so without this env every real
-    request hits a "Host validation failed" page and the dashboard never loads.
-
-    THE SERVICE IS SLICED BY THE SAME HELPER AS EVERY OTHER ONE — Step-2a F1,
-    round 11. This clause rolled its own slicer,
-    `(?ms)^\\s{2}homepage:\\s*$(.*?)^\\s{2}\\S`, and so broke three settled rules in
-    one line while calling no helper, which is why no sweep had opened it: a GLYPH
-    boundary (round 7), no `services:` anchor (round 8), and no `_strip_comments`
-    (round 10's carrier). It cost in BOTH directions, measured
-    (logs/red-step02a-rework-f1-round11.log): the env deleted while the service's
-    OWN comment spells `HOMEPAGE_ALLOWED_HOSTS=home.{{ domain }}` out is GREEN at
-    36/36 while `docker compose config` resolves
-    `services.homepage.environment=None`, i.e. every request through Traefik gets
-    the "Host validation failed" page (A4; A5 without the comment is RED) — and a
-    2-space comment inside the service, this file's own group-comment column, is a
-    FALSE RED on a tree the runtime resolves perfectly (A6).
-
-    Round 14 (F1) asks the same question of the EFFECTIVE env map: `environment:`
-    is a sequence docker collapses last-wins, and a second
-    `HOMEPAGE_ALLOWED_HOSTS=` appended after the correct entry was PASS 36/36
-    while `docker compose config` resolved the variable EMPTY — the A4 outcome
-    again, reached without touching the correct line (row O5).
-    """
-    ok = re.search(
-        r'\bhome\.\{\{\s*domain\s*\}\}',
-        _service_env_map(_read(COMPOSE), "homepage").get("HOMEPAGE_ALLOWED_HOSTS", ""),
-    ) is not None
-    print(f"{'OK' if ok else 'FAIL'}: homepage sets HOMEPAGE_ALLOWED_HOSTS for its proxied host")
-    return ok
-
-
-# Every LAN/Tailscale-only Traefik-routed service. The four monitoring extras
+# Every LAN/Tailscale-only Traefik-routed service. The monitoring extras
 # (design §5 order) plus the Traefik dashboard and the whoami smoke route — all
 # internal-allowlisted, none in public_services. Step 8 refreshed the
 # documentation-only group_vars list so it no longer omits `traefik`/`whoami`.
@@ -8991,7 +8955,7 @@ INTERNAL_SERVICES = EXTRAS + ["traefik", "whoami", "youtrack"]
 def test_internal_services_lists_all_internal() -> bool:
     """Step-8: group_vars internal_services lists every internal service.
 
-    The four monitoring extras (design §5) plus the Traefik dashboard
+    The monitoring extras (design §5) plus the Traefik dashboard
     (`traefik.{{ domain }}`) and the `whoami` smoke route — the documentation-only
     list must reflect the full internal set so it does not mislead (plan Step 8).
     """
@@ -9005,28 +8969,33 @@ def test_internal_services_lists_all_internal() -> bool:
     return ok
 
 
-def test_homepage_monitors_target_internal_urls() -> bool:
-    """Step-8: Homepage siteMonitor probes point at internal service URLs.
+# Removed from the stack on 2026-12-21, as {service name: subdomain it answered on}.
+RETIRED_SERVICES = {"homepage": "home", "uptime-kuma": "uptime"}
 
-    Off-tailnet probes to the public dashboard hostnames get a Cloudflare Access
-    302 and report false-down; the `siteMonitor` targets in
-    `homepage-services.yaml.j2` must instead hit the internal compose-network
-    service (http://<service>:<port>), never a public `*.{{ domain }}` host.
-    Anchored on the siteMonitor VALUE so the clickable `href` public links (which
-    stay public by design) cannot satisfy or redden it; non-vacuous (>=1 probe).
+
+def test_retired_services_stay_removed() -> bool:
+    """Nothing in the docker_host role still ships or routes a retired service.
+
+    `docker compose up -d --remove-orphans` deletes a container only once its
+    service is gone from compose.yml, so a leftover block keeps it running. Comments
+    are stripped first: prose may name a retired service, configuration may not.
+    (Round-history comments in this file still cite `test_homepage_allowed_hosts`,
+    which was removed together with the service it checked.)
     """
-    body = _read(HOMEPAGE_SERVICES)
-    monitors = re.findall(r'(?m)^\s*siteMonitor:\s*(\S+)', body)
-    internal = re.compile(r'^https?://[a-z0-9][a-z0-9.-]*:\d+')
-    non_internal = [
-        m
-        for m in monitors
-        if internal.match(m) is None or re.search(r'\{\{\s*domain\s*\}\}', m)
-    ]
-    ok = bool(monitors) and not non_internal
+    sources = [COMPOSE, DYNAMIC, PROM_SCRAPE, TASKS, HANDLERS, ROLE / "defaults" / "main.yml"]
+    unread = [p.name for p in sources if not _read(p).strip()]
+    leftovers = []
+    for service, subdomain in RETIRED_SERVICES.items():
+        name = re.compile(service.replace("-", "[-_]"), re.I)
+        host = re.compile(rf"\b{subdomain}\.\{{\{{\s*domain\s*\}}\}}")
+        for path in sources:
+            body = _strip_comments(_read(path))
+            leftovers += [f"{path.name}:{rx.pattern}" for rx in (name, host) if rx.search(body)]
+        leftovers += [p.name for d in (TEMPLATES, ROLE / "files") for p in d.iterdir() if name.search(p.name)]
+    ok = not unread and not leftovers
     print(
-        f"{'OK' if ok else 'FAIL'}: homepage siteMonitor targets are internal "
-        f"service URLs (monitors={monitors}, non_internal={non_internal})"
+        f"{'OK' if ok else 'FAIL'}: retired services stay removed "
+        f"({sorted(RETIRED_SERVICES)}, leftovers={leftovers}, unread={unread})"
     )
     return ok
 
@@ -9320,7 +9289,7 @@ def test_tunnel_web_routers_present() -> bool:
 
     cloudflared points each public hostname at http://traefik:80 (edge-terminated
     TLS), so every internal host needs a `<svc>-web` router on the `web` entrypoint
-    ALONGSIDE its websecure router: the four extras + whoami as docker labels, and
+    ALONGSIDE its websecure router: the extras + whoami as docker labels, and
     `traefik-dashboard-web` in the file provider. Each web router must (1) sit on
     the `web` entrypoint, (2) bind the same backend service, (3) keep
     internal-allowlist so a WAN request via the plex :80 port-forward is still
@@ -10466,9 +10435,8 @@ def main() -> int:
         test_plex_blip_rules_render_is_validated_against_the_pinned_image(),
         test_prometheus_retention_outlives_the_blip_window(),
         test_prometheus_render_is_world_read_only_unpaid(),
-        test_homepage_allowed_hosts(),
         test_internal_services_lists_all_internal(),
-        test_homepage_monitors_target_internal_urls(),
+        test_retired_services_stay_removed(),
         test_cf_token_sourced_from_vault(),
         test_cloudflared_service_block(),
         test_wildcard_dns01_gated(),

@@ -39,12 +39,10 @@ public_services:
 # internal_services: LAN/Tailscale-only, Traefik-routed, behind the
 # `internal-allowlist` middleware. Off-tailnet they are reachable only via the
 # tunnel + Access; on-tailnet the split-DNS override resolves them directly to
-# 192.168.1.111 (the dual-path, R5). This is the FULL internal set — the four
+# 192.168.1.111 (the dual-path, R5). This is the FULL internal set — the two
 # monitoring extras (design §5 order) plus the Traefik dashboard
 # (traefik.{{ domain }}, api@internal) and the whoami smoke route.
 internal_services:
-  - homepage
-  - uptime-kuma
   - grafana
   - prometheus
   - traefik

@@ -38,7 +38,7 @@ Traefik's global cert store, the tunnel path via the ingress
 hits the origin directly and fast; off Tailscale it goes through Access.
 
 The dashboard hostnames covered by the override (all on `yoonnation.com`):
-`traefik`, `grafana`, `prometheus`, `uptime`, `homepage`, `whoami`.
+`traefik`, `grafana`, `prometheus`, `whoami`.
 
 ---
 
@@ -56,8 +56,8 @@ In the **Tailscale admin console → DNS**:
      the dashboard hosts, and list it as the `yoonnation.com` restricted
      nameserver; **or**
    - if you only need the specific dashboard hosts, add per-host **MagicDNS**
-     overrides mapping each of `traefik`/`grafana`/`prometheus`/`uptime`/
-     `homepage`/`whoami`.`yoonnation.com` → `192.168.1.111`.
+     overrides mapping each of `traefik`/`grafana`/`prometheus`/`whoami`.`yoonnation.com`
+     → `192.168.1.111`.
 3. Leave **`plex.yoonnation.com` out of the override** (see the Plex note below).
 
 The origin at `192.168.1.111` answers on **both IPv4 and any Tailscale IPv6**

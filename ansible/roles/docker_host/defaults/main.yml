@@ -13,8 +13,6 @@ docker_host_whoami_image: traefik/whoami:v1.11.0
 
 # Internal-only extras stack images (Step 10). All LAN/Tailscale-only, routed by
 # Traefik docker labels (no published host port) and gated by internal-allowlist@file.
-docker_host_homepage_image: ghcr.io/gethomepage/homepage:v1.13.2
-docker_host_uptime_kuma_image: louislam/uptime-kuma:2.4.0
 docker_host_grafana_image: grafana/grafana:13.1.0
 docker_host_prometheus_image: prom/prometheus:v3.12.0
 # Prometheus scrape targets (never routed/exposed — no Traefik labels).

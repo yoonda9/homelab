@@ -8,8 +8,8 @@
 # 2026-10-27, cadvisor alone 149 MB) on the root disk that filled. Per service
 # and not daemon.json `log-opts`: Docker applies daemon defaults only to
 # containers created AFTER the change, while `logging:` is part of each
-# service's spec, so the play's `up -d` recreates all twelve and delivers it.
-# 10 MB x 3 files caps each container at 30 MB, ~360 MB for the stack.
+# service's spec, so the play's `up -d` recreates every one and delivers it.
+# 10 MB x 3 files caps each container at 30 MB, ~330 MB for the stack of eleven.
 x-logging: &default-logging
   driver: json-file
   options:
@@ -90,59 +90,6 @@ services:
   # on websecure with the var-driven {{ acme_resolver }} resolver, and carries
   # internal-allowlist@file + security-headers@file so it is reachable on the LAN/
   # Tailscale and blocked from the WAN. None appear in public_services.
-  homepage:
-    image: {{ docker_host_homepage_image }}
-    restart: unless-stopped
-    logging: *default-logging
-    # gethomepage/homepage (v0.9.0+) validates the Host header: any request whose
-    # Host is not localhost or in HOMEPAGE_ALLOWED_HOSTS gets a "Host validation
-    # failed" page. Reached only via Traefik on home.{{ domain }}, so that
-    # host MUST be allow-listed or the dashboard never loads.
-    environment:
-      - HOMEPAGE_ALLOWED_HOSTS=home.{{ domain }}
-    volumes:
-      # Homepage v1.x self-initializes skeleton configs (bookmarks/docker/
-      # kubernetes/…) AND writes logs into /app/config on startup, so the dir
-      # MUST be writable — a read-only mount fails with EROFS/ENOENT before the
-      # UI ever loads. The ansible-managed files (settings/services/widgets) are
-      # re-rendered every play so they stay authoritative; homepage only adds the
-      # missing skeletons + logs/ alongside them, all visible on the host under
-      # {{ docker_host_project_dir }}/homepage.
-      - {{ docker_host_project_dir }}/homepage:/app/config
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.homepage.rule=Host(`home.{{ domain }}`)
-      - traefik.http.routers.homepage.entrypoints=websecure
-      - traefik.http.routers.homepage.tls=true
-      - traefik.http.routers.homepage.tls.certresolver={{ acme_resolver }}
-      - traefik.http.routers.homepage.middlewares=internal-allowlist@file,security-headers@file
-      # Plain-HTTP twin for the tunnel (see whoami-web).
-      - traefik.http.routers.homepage-web.rule=Host(`home.{{ domain }}`)
-      - traefik.http.routers.homepage-web.entrypoints=web
-      - traefik.http.routers.homepage-web.service=homepage
-      - traefik.http.routers.homepage-web.middlewares=internal-allowlist@file,security-headers@file
-      - traefik.http.services.homepage.loadbalancer.server.port=3000
-
-  uptime-kuma:
-    image: {{ docker_host_uptime_kuma_image }}
-    restart: unless-stopped
-    logging: *default-logging
-    volumes:
-      - uptime-kuma-data:/app/data
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.uptime-kuma.rule=Host(`uptime.{{ domain }}`)
-      - traefik.http.routers.uptime-kuma.entrypoints=websecure
-      - traefik.http.routers.uptime-kuma.tls=true
-      - traefik.http.routers.uptime-kuma.tls.certresolver={{ acme_resolver }}
-      - traefik.http.routers.uptime-kuma.middlewares=internal-allowlist@file,security-headers@file
-      # Plain-HTTP twin for the tunnel (see whoami-web).
-      - traefik.http.routers.uptime-kuma-web.rule=Host(`uptime.{{ domain }}`)
-      - traefik.http.routers.uptime-kuma-web.entrypoints=web
-      - traefik.http.routers.uptime-kuma-web.service=uptime-kuma
-      - traefik.http.routers.uptime-kuma-web.middlewares=internal-allowlist@file,security-headers@file
-      - traefik.http.services.uptime-kuma.loadbalancer.server.port=3001
-
   grafana:
     image: {{ docker_host_grafana_image }}
     restart: unless-stopped
@@ -383,6 +330,5 @@ services:
 
 volumes:
   tailscale-state:
-  uptime-kuma-data:
   grafana-data:
   prometheus-data:

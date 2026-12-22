@@ -101,7 +101,7 @@ def test_public_name_rename() -> bool:
         r"--limit docker_host",
         r"just play-youtrack",
         r"hosts entry",
-        r"Uptime-Kuma",
+        r"bookmarks",
     ]
     where = []
     for pat in order:
@@ -226,15 +226,18 @@ def test_break_glass_body() -> bool:
 
 
 def test_access_guard_troubleshooting() -> bool:
-    s = _sub(_section(_body(), "Troubleshooting"), "Access-guard monitor is red")
+    s = _sub(_section(_body(), "Troubleshooting"), "Access-guard check fails")
     checks = {
         "entry exists": bool(s.strip()),
         "names cloudflareaccess.com 30x": "cloudflareaccess.com" in s and "30x" in s,
-        "says red means exposure": re.search(r"exposure", s) is not None,
+        "says a failure means exposure": re.search(r"exposure", s) is not None,
         "200 named as fail-open": re.search(r"got a 200.{0,80}fail-open", s, re.S) is not None,
+        # Uptime-Kuma was removed 2026-12-21 and nothing replaced its polling.
+        "says nothing polls it": re.search(r"nothing\s+polls", s) is not None,
+        "Uptime-Kuma gone from the whole runbook": re.search(r"uptime[- ]?kuma", _body(), re.I) is None,
     }
     bad = [k for k, v in checks.items() if not v]
-    return _report(not bad, f"troubleshooting explains the Access-guard red (missing: {bad})")
+    return _report(not bad, f"troubleshooting explains a failed Access-guard check (missing: {bad})")
 
 
 def test_bootstrap_body() -> bool:

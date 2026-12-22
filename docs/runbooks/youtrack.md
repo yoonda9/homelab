@@ -60,8 +60,7 @@ Access):
 7. On LAN machines change the hosts entry to
    `192.168.1.111 track.yoonnation.com youtrack.yoonnation.com` (the old name
    only while it redirects).
-8. Point the Uptime-Kuma Access-guard monitor (C10) at
-   `https://track.yoonnation.com/`, and update bookmarks.
+8. Update bookmarks.
 
 Then check:
 - Off-LAN, `curl -sI https://track.yoonnation.com/` and the same for the old
@@ -155,10 +154,11 @@ exist yet cannot protect anything, and a tunnel route without it is open.
    unenrolled second factor strips `agent` to `profile-updateSelf`, and a bot
    that signs in only with tokens can never enrol one (measured 2026-11-19,
    DEC-017).
-6. C10: in Uptime-Kuma add the liveness monitor on
-   `http://192.168.1.112:8080/` and the Access-guard monitor on
-   `https://track.yoonnation.com/` (expects a 30x to `cloudflareaccess.com`,
-   redirects not followed).
+6. C10: check both by hand (nothing polls either one):
+   - Access guard, from off-LAN: `curl -sI https://track.yoonnation.com/`
+     answers a 30x to `cloudflareaccess.com`.
+   - Liveness, from CT 111 (the VM firewall admits only it on 8080):
+     `curl -sI http://192.168.1.112:8080/` answers.
 
 ### Bootstrap
 
@@ -487,17 +487,18 @@ VM would then run exposed.
 
 ## Troubleshooting
 
-### Access-guard monitor is red
+### Access-guard check fails
 
-The Access-guard monitor expects `https://track.yoonnation.com/` to answer
-with a 30x to `cloudflareaccess.com`. Red means that redirect is gone, so
+The Access-guard check (C10) is run by hand; nothing polls it. It expects
+`https://track.yoonnation.com/`, fetched from off-LAN, to answer with a 30x to
+`cloudflareaccess.com`. A failure means that redirect is gone, so
 YouTrack may be reachable without Cloudflare Access: treat it as an exposure,
-not as an outage. In particular, if the monitor got a 200 (not the 30x), that is
+not as an outage. In particular, if the check got a 200 (not the 30x), that is
 fail-open: the Access app was deleted or mistyped, and the tunnel path admits
 anyone the internal allowlist admits. Check the Access app and its policy, then that **Protect
 with Access** is still on for the tunnel hostname. A 403 from cloudflared is the
 fail-closed state (safe, but the app is broken). Restore the app or policy and
-the monitor returns to green.
+run the check again.
 
 Other troubleshooting entries are not yet written (Step 9).
 
@@ -507,7 +508,7 @@ Operator-only. Each line is one exit criterion (design §2.10); tick it only
 with evidence recorded in the exit-review table in `implementation/progress.md`.
 
 - [ ] **X1 Build:** VM 112 exists, R1.7 holds, `just test` is green, the base URL is correct, the Free Plan is active, the update check is on and AI is off.
-- [ ] **X2 Access:** the operator signs in through Cloudflare OIDC on the LAN and off-LAN; break-glass works with Cloudflare blocked; the phone app logs in over the tailnet at `https://youtrack.comet-wrasse.ts.net` (D6: it cannot pass Access, DEC-012); from outside, YouTrack is unreachable without Access or a service token and the Access-guard monitor is green.
+- [ ] **X2 Access:** the operator signs in through Cloudflare OIDC on the LAN and off-LAN; break-glass works with Cloudflare blocked; the phone app logs in over the tailnet at `https://youtrack.comet-wrasse.ts.net` (D6: it cannot pass Access, DEC-012); from outside, YouTrack is unreachable without Access or a service token and the Access-guard check (C10) passes.
 - [ ] **X3 Agents:** Claude Code creates and updates an issue and a KB article over `/mcp`, and a delete attempt on a throwaway issue is refused (403).
 - [ ] **X4 GitLab:** LUMO IDs render as links, a `LUMO-n` commit and an MR attach through webhook and Service Auth, the headers survive a disable then enable (or the fallback is adopted), and the PAT rotation has been rehearsed.
 - [ ] **X5 Backups (L0 only):** the in-app schedule is set (`0 0 2 * * ?`, keep 7, TAR_GZ) and the first archive exists and passes `tar -tzf`.

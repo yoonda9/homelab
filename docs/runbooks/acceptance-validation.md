@@ -106,14 +106,14 @@ curl -I https://plex.yoonnation.com
 
 ### 2.4 Internal dashboards: LAN-only, valid certs, WAN-blocked
 
-The four extras dashboards each carry a real LE cert (wildcard
+The extras dashboards each carry a real LE cert (wildcard
 `*.yoonnation.com` post DNS-01 switchover) **and** the `internal-allowlist`
 middleware, so they load on the LAN/Tailscale but are refused from WAN.
 
 On the **LAN** (or over Tailscale) — each must load with a valid cert:
 
 ```bash
-for h in grafana prometheus homepage uptime-kuma; do
+for h in grafana prometheus; do
   curl -I "https://$h.yoonnation.com"      # expect 200 (or auth 401 where set), valid cert
 done
 ```
@@ -150,7 +150,7 @@ gate from a browser on any **off-tailnet** network (see `cloudflare-access.md`):
    deny). Access allows exactly one identity and denies every other.
 
 Access sits in front of the origin, so an unauthenticated probe never reaches a
-dashboard — this is also why monitors probe internal URLs (§2.9).
+dashboard.
 
 ### 2.7 Direct dual-path over IPv4 **and** IPv6 (on-tailnet)
 
@@ -192,9 +192,9 @@ This **MUST** return **`403`** (the request originates outside every
 covering the port-forward path → the deployment **FAILS** acceptance. Repeat for
 `traefik.yoonnation.com` (the dashboard host) — also **403**.
 
-### 2.9 Production certs, monitors, and no staging leftovers
+### 2.9 Production certs and no staging leftovers
 
-The Step-7 prod flip must be fully landed and monitors must report real status:
+The Step-7 prod flip must be fully landed:
 
 - **Browser-trusted prod certs:** every host (dashboards direct + via tunnel,
   `traefik.yoonnation.com`, `plex.yoonnation.com`) serves a **browser-trusted**
@@ -219,11 +219,6 @@ The Step-7 prod flip must be fully landed and monitors must report real status:
   curl -I --max-time 5 http://192.168.1.111:8080   # expect connection refused (no :8080)
   ```
 
-- **Monitors report real status:** Homepage `siteMonitor` probes and the
-  Uptime-Kuma monitors target **internal** service URLs (docker service
-  name/port, e.g. `http://grafana:3000`), **not** the public hostnames — so they
-  never receive a Cloudflare Access `302` and report a false "down". Confirm every
-  monitored service shows **up/green**.
 
 ---
 
@@ -235,8 +230,7 @@ Acceptance passes when, after a clean §1 rebuild-from-code:
 - [ ] CTs 110/111 created purely from `just apply`.
 - [ ] `vainfo` → `iHD`; Plex Dashboard → `Transcode (hw)`.
 - [ ] `https://plex.yoonnation.com` → `200` + valid LE cert **from WAN**.
-- [ ] grafana / prometheus / homepage / uptime-kuma reachable on **LAN** with
-      valid certs.
+- [ ] grafana / prometheus reachable on **LAN** with valid certs.
 - [ ] `grafana.yoonnation.com` **blocked from WAN** while `plex.yoonnation.com`
       stays `200` (§2.5).
 - [ ] Cloudflare **Access allows** `emmanuelx08@gmail.com` and **denies** every
@@ -247,8 +241,6 @@ Acceptance passes when, after a clean §1 rebuild-from-code:
       (`internal-allowlist` gate holds over the Plex port-forward) (§2.8).
 - [ ] Every host serves a **browser-trusted LE prod** cert; **no leftover staging
       cert**; **no `noTLSVerify`** remains on any ingress; no `:8080` (§2.9).
-- [ ] Monitors (Homepage `siteMonitor` + Uptime-Kuma) probe **internal** URLs and
-      report real up/down status (§2.9).
 - [ ] A repeat `just play` reports no changes (idempotent).
 
 ---

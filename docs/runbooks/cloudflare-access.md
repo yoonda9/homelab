@@ -38,8 +38,6 @@ The dashboard hostnames gated here (all `*.yoonnation.com`):
 | `traefik.yoonnation.com` | Traefik dashboard (`api@internal`) |
 | `grafana.yoonnation.com` | Grafana |
 | `prometheus.yoonnation.com` | Prometheus |
-| `uptime.yoonnation.com` | Uptime-Kuma |
-| `home.yoonnation.com` | Homepage |
 | `whoami.yoonnation.com` | whoami smoke route |
 
 **Plex is excluded.** `plex.yoonnation.com` stays public via the existing
@@ -81,7 +79,7 @@ For each application:
   - Everyone else falls through to the **implicit deny** — no other identity
     gets in.
 
-Repeat for all six dashboard hostnames. Do **not** touch `plex.yoonnation.com`.
+Repeat for every dashboard hostname in the table. Do **not** touch `plex.yoonnation.com`.
 
 ---
 
@@ -110,6 +108,19 @@ hostname**:
 Each dashboard's public DNS record becomes an **orange (proxied) CNAME** to
 `<tunnel-id>.cfargotunnel.com` (Cloudflare creates it when you save the public
 hostname).
+
+---
+
+## Retiring a hostname
+
+The reverse order, for the same reason: remove the ingress **before** its gate.
+
+1. **FIRST** — delete the hostname's tunnel **Public Hostname** entry, and its
+   proxied CNAME in the zone's DNS records if it is still there.
+2. **THEN** — delete its Access application.
+
+`uptime` (Uptime-Kuma) and `home` (Homepage) were removed from the stack on
+2026-12-21 and need both steps.
 
 ---
 
