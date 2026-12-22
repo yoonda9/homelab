@@ -74,7 +74,10 @@ Then check:
 
 Retire the old name after the exit review, once nothing uses it: the
 `youtrack-legacy` routers and their middleware, the tunnel hostname `youtrack`,
-its Access domain, Hub's old URL and the hosts-entry alias.
+its Access domain, Hub's old URL and the hosts-entry alias. The tunnel hostname
+and the Access domain went on 2026-12-22: the old name no longer resolves
+publicly, and only a LAN client with the hosts-entry alias still reaches the
+redirect.
 
 ## First install
 

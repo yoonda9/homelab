@@ -385,7 +385,7 @@ record; every other host resolves to Cloudflare.
 
 ```sh
 W=$(dig +short plex.<domain>)
-for h in whoami grafana prometheus traefik youtrack; do
+for h in whoami grafana prometheus traefik track; do
   printf '%s ' $h
   curl -sk -m 6 -o /dev/null -w '%{http_code}\n' --resolve $h.<domain>:443:$W https://$h.<domain>/
 done
@@ -411,10 +411,12 @@ read-only API answered 200). The operator has since added their Access
 applications in the Zero Trust dashboard (`docs/runbooks/cloudflare-access.md`).
 On 2026-12-12 all seven hosts redirect to the Access login from VM 120 and from
 a container on it. `home` and `uptime` were removed
-from the stack on 2026-12-21, so the loops here no longer probe them. Re-check:
+from the stack on 2026-12-21, and YouTrack's old `youtrack` hostname left
+Cloudflare on 2026-12-22, so the loops here probe `track` and neither of the
+other two. Re-check:
 
 ```sh
-for h in whoami grafana prometheus traefik youtrack; do
+for h in whoami grafana prometheus traefik track; do
   printf '%s ' $h
   curl -s -m 6 -o /dev/null -w '%{http_code} %{redirect_url}\n' https://$h.<domain>/ | sed -E 's#(https://[^/]+)/.*#\1/...#'
 done
