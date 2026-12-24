@@ -1,8 +1,10 @@
 # Runbook: self-hosted GitLab Runner (VM 120)
 
 Operator runbook for the GitLab Runner VM `gitlab-runner-pve` (VM 120,
-`192.168.1.120`). Sections are filled in as the plan's steps land; a section
-whose body says "not yet written" belongs to a later step.
+`192.168.1.120`). It hosts two project runners for `lumologic/lumologic`:
+`lumologic-pve` (untagged jobs, not protected) and `lumologic-protected-build`
+(protected branches and tags only, tag `protected-build`, one job at a time).
+Each has its own token and its own key in `vault_gitlab_runner_tokens`.
 
 ## Table of contents
 
@@ -37,10 +39,18 @@ The VM is declared in `tofu/locals.tf` (`gitlab_runners` map) and created by the
 
 ### Plan and apply
 
+Run Tofu from the main checkout: the state and the provider secrets live only
+there.
+
 ```sh
-just plan     # expect exactly one VM to add, plus one terraform_data keys guard
+just plan     # expect only the VM and its firewall ipset, options and rules to add
 just apply    # operator-run; interactive confirmation
 ```
+
+The firewall objects come with the VM because `gitlab_runner_firewall_stage`
+defaults to `1` (see [Firewall](#firewall)). The keys guard
+(`terraform_data.service_vm_operator_keys`) is shared with the YouTrack VM and
+already exists.
 
 Then `just gen-inventory` should list `gitlab-runner-pve`, and
 `ssh user@192.168.1.120` should log in with the operator key.
@@ -53,8 +63,11 @@ If SSH does not come up, use the QEMU guest agent from the Proxmox host:
 qm guest exec 120 -- /bin/sh -c 'ip -4 addr; systemctl status ssh'
 ```
 
-Fix the address or keys in place, or destroy and recreate the VM
-(`tofu destroy -target=module.gitlab_runner`, then `just apply`).
+Fix the address or keys in place, or re-image the VM with
+`just runner-reimage gitlab-runner-pve` (see [Routine re-image](#routine-re-image)).
+Do not use a targeted `tofu destroy` of the VM alone: it leaves the VM's firewall
+objects in the state while `qm destroy` likely deletes `120.fw`, so the new VM
+could come up without its firewall (Firewall > Re-image).
 
 ## Register a runner
 
@@ -67,10 +80,15 @@ editor.
    Runners > New project runner. Set the attributes. None of them can be set from `config.toml`.
    - Run untagged jobs: on.
    - Locked to the current project: on.
-   - Protected: off (on is optional for a project with outside contributors).
+   - Protected: off for a general runner. A protected runner (like
+     `lumologic-protected-build`: protected, a tag, untagged jobs off) is a
+     separate runner with its own token. It decides which jobs that runner
+     takes. It does not isolate them from the VM's other runners (see
+     [Security model](#security-model)).
    - Maximum job timeout: **set** it to 5400-5700 s and never leave it unset.
      The invariant is: drain timeout > max job timeout + after_script + upload.
-   - Description: the runner name, for example `lumologic-pve`.
+   - Description: the runner name, for example `lumologic-pve`, so the GitLab
+     list can be matched to `gitlab_runner_runners`.
 2. Create the runner. GitLab shows the `glrt-` token once. Note the runner id
    from the page or from the URL.
 3. On your workstation run `ansible-vault edit ansible/group_vars/all/vault.yml`
@@ -130,8 +148,9 @@ it by itself because the token has no expiry.
    token, which is the one you cannot trust. The old token stops working at
    once, so jobs on the runner fail until step 3 finishes.
 2. Put the new token into the vault with
-   `ansible-vault edit ansible/group_vars/all/vault.yml`, replacing the value
-   under `vault_gitlab_runner_tokens`. Do not paste it into chat.
+   `ansible-vault edit ansible/group_vars/all/vault.yml`, replacing that
+   runner's value under `vault_gitlab_runner_tokens` (the key is the runner's
+   `name` in `gitlab_runner_runners`). Do not paste it into chat.
 3. Run `just play-runner`. The template changes and the runner hot-reloads
    within seconds. The runner id is unchanged, so `gitlab_runner_runners` needs
    no edit. Then `gitlab-runner verify` must exit 0.
@@ -172,9 +191,11 @@ daily. There is deliberately no `image prune -a`.
    `systemctl is-active docuum`. An empty journal after a job means Docuum is
    not seeing Docker events; take the disk-gated fallback in the design's
    alternatives section.
-4. Still full: grow the disk before touching `disk_gb`:
-   `qm resize 120 scsi0 +20G` on the Proxmox host, then grow the partition and
-   filesystem in the VM.
+4. Still full: grow the disk with `qm resize 120 scsi0 +20G` on the Proxmox
+   host, then grow the root partition and filesystem in the VM
+   (`sudo growpart /dev/sda 1 && sudo resize2fs /dev/sda1`; `/` is ext4 on
+   `sda1`). Then set `disk_gb` in `tofu/locals.tf` to the new size, so the next
+   `just plan` shows no change for the VM.
 
 ## Troubleshooting
 
@@ -196,6 +217,17 @@ Start on the VM with `systemctl status gitlab-runner` and
   hung is usually that wait. Do not `kill -9` or reboot mid-drain; wait it out,
   or cancel the job in GitLab.
 - **Job fails with `no space left on device`.** See [Clean disk](#clean-disk).
+- **A dind job cannot reach its Docker daemon (TLS or `docker:2376` errors).**
+  Run `just runner-smoke` (and `just runner-smoke 27` for another `docker:` tag).
+  It starts a privileged dind with TLS on the VM and prints `<version> tls-ok`,
+  `nested-run-ok` and `dind-tls smoke: PASS`. It also checks that a client
+  without certs and plain `:2375` both fail. A failing smoke test points at
+  the VM. A passing one points at the job's `.gitlab-ci.yml` (`DOCKER_HOST`,
+  `DOCKER_TLS_CERTDIR`, the `/certs/client` volume).
+- **A job cannot reach a LAN address.** By design: `ci_egress` in the VM and
+  the Proxmox firewall both drop `192.168.1.0/24` (DNS to `.1` excepted), and
+  the Proxmox layer also drops the other private ranges, the tailnet and IPv6.
+  Do not open it for a job (see [Security model](#security-model)).
 - **Play fails before rendering `config.toml`.** The pre-render assert names the
   runner entry that has no key in `vault_gitlab_runner_tokens`. Add the key with
   `ansible-vault edit`; never paste the token into chat.
@@ -208,6 +240,14 @@ Developer or above on any attached project = root on the runner VM and all its
 tokens. A job runs arbitrary code on the VM's Docker daemon, so anyone who can
 push a pipeline can read every runner secret on the host. Attach only trusted
 projects, and treat membership of an attached project as access to the VM.
+
+A protected runner on this VM does not keep protected variables from that
+boundary. Any job may start a `docker:*-dind` service, which runs privileged,
+and that is root on the VM. So a job from an unprotected branch can read
+`lumologic-protected-build`'s token from `config.toml`, and the variables of
+any protected job running beside it.
+Keeping protected secrets from Developers needs a protected runner on its own
+VM.
 
 ## GitLab-side hygiene
 
@@ -244,24 +284,33 @@ of being compromised. Do the steps in order.
 
 1. Pause the runner in GitLab (Settings > CI/CD > Runners > Pause), so no new
    job lands on the VM while you work.
-2. Re-image the VM with `just runner-reimage NAME`. It replaces the VM and
-   that runner's firewall ipset, options and rules in one apply, so the new VM
-   is never left without its firewall. Before unpausing, confirm the firewall
-   as described under Firewall > Re-image (`pve-firewall status`, and the
-   `.111` probe from VM 120 must fail).
-3. Delete and recreate the runner in GitLab, or use the ID-based token reset,
-   so the old authentication token is dead. A re-imaged VM must not reuse the
-   token the compromised one held.
-4. Rotate any CI variables the runner could have seen: every variable of every
+2. Re-image the VM with `just runner-reimage gitlab-runner-pve`, from the main
+   checkout. NAME is the VM's key in `gitlab_runners` in `tofu/locals.tf`, not
+   a runner name. It replaces the VM and its firewall ipset, options and rules
+   in one apply, so the new VM is never left without its firewall. The SSH host
+   key changes, so run `ssh-keygen -R 192.168.1.120` first. Then confirm the
+   firewall as described under Firewall > Re-image (`pve-firewall status`, and
+   the `.111` probe from VM 120 must fail).
+3. Delete and recreate every runner on the VM in GitLab, or use the ID-based
+   token reset for each, so the old authentication tokens are dead. Both
+   tokens were on the VM. A re-imaged VM must not reuse the tokens the
+   compromised one held. Put the new tokens in the vault as in
+   [Rotate a token](#rotate-a-token). A recreated runner also has a new id, so
+   update its entry in `gitlab_runner_runners`.
+4. Converge the new VM: `just play-runner`, then a second time, which must
+   report `changed=0`. `gitlab-runner verify` must exit 0. Unpause the runner
+   only now.
+5. Rotate any CI variables the runner could have seen: every variable of every
    attached project, plus any deploy key or registry credential a job used.
 
 ## Routine re-image
 
-Re-image the VM monthly and on upgrades, using the same procedure as steps 2-3
-of the compromise playbook, with the runner drained first instead of paused
-for cause. The SSH host key changes on every re-image, so remove the old entry
+Re-image the VM monthly and on upgrades, using the same procedure as steps 2-4
+of the compromise playbook. Drain the runners first (`sudo systemctl stop
+gitlab-runner` on the VM waits for running jobs) rather than pausing them for
+cause. The SSH host key changes on every re-image, so remove the old entry
 from `~/.ssh/known_hosts` (`ssh-keygen -R 192.168.1.120`) before the next
-login.
+login, including the play's.
 
 ## Firewall
 
@@ -336,10 +385,12 @@ and run `pve-firewall start` afterwards.
 ### Re-image
 
 `qm destroy` likely deletes `/etc/pve/firewall/120.fw`, so a re-image must
-replace the firewall objects with the VM. Use `just runner-reimage <name>`,
-which passes `-replace` for the VM and that runner's ipset, options and rules
-in one apply. Before you unpause the runner, re-run `pve-firewall status` and
-the `.111` probe from VM 120 (it must fail); unpause only when both pass.
+replace the firewall objects with the VM. Use `just runner-reimage <name>`
+(the VM's key, `gitlab-runner-pve`), which passes `-replace` for the VM and its
+ipset, options and rules in one apply. Before you unpause the runner, re-run
+`pve-firewall status` and the `.111` probe from VM 120 (it must fail); unpause
+only when both pass. The new VM has no runner until `just play-runner`
+converges it (Compromise playbook, step 4).
 
 ## Hairpin
 
@@ -370,6 +421,10 @@ itself and from an `alpine` container on VM 120 (a job's vantage):
 | router admin ports: TCP 22, 23, 8080, 8443 | closed or filtered |
 | TCP 80 and 443 | open: the port-forward to Traefik (404 without a Host) |
 | TCP 53 | open: the router's own resolver, which VM 120 already uses via `.1` |
+
+YouTrack's public name became `track` on 2026-12-17 (DEC-019). Checked from
+VM 120 that day: `track` answers 403 through the hairpin and a 302 to Access
+through the tunnel.
 
 The source address comes from a packet capture, not from whoami: the allowlist
 answers 403 before whoami can echo `RemoteAddr` / `X-Real-Ip`. On `pve`, while
@@ -429,6 +484,10 @@ application is missing.
 ## Known limits
 
 - No Alertmanager: alerts are evaluated by Prometheus but nothing pages anyone.
+- Not monitored yet (plan Step 13): Prometheus scrapes neither the runner's
+  `:9252` (it listens, and the firewall admits CT 111) nor a node-exporter
+  (`:9100` has none). The `host-disk` alerts do not cover VM 120, so a full
+  disk shows up only as failing jobs.
 - The split manager (a separate runner-manager host from the job executor) is a
   follow-up, not built.
 - Sysbox (rootless-style container isolation for job containers) is a follow-up,

@@ -25,7 +25,7 @@ There are thirteen steps. Each one is test-driven: offline guards are written wi
 - [x] **Step 9:** ⛔ Register the lumologic runner; runner online and jobs running (D1, D3) — done (9a, 9b, missing-token arm with 4c + operator token step bf62502; `verify` valid, online, retried pipeline ran here, privileged split seen on `django-tests`)
 - [x] **Step 10:** ⛔ Proxmox VM firewall, staged, through the lockout-safe sequence; `runner-reimage` (R24, D6) — done (10a–10e + operator gate 2506 at stage 1 only: pve's datacenter and node firewalls were already on, so stage 2 is retired, its singletons removed, and the default is now 1)
 - [x] **Step 11:** ⛔ WAN-IP hairpin measurement and its fix or explicit acceptance (R25, D6) — done (measured 2026-11-19, re-checked 2026-12-12: blocked, because the router rewrites the hairpin source to the WAN IP, so every internal router answers 403; no code. Also found the tunnel path: four hosts lacked Cloudflare Access until the operator added it)
-- [ ] **Step 12:** Runbook completion: security model, compromise playbook, re-image, GitLab hygiene (R26, R27, D4) — 12a–12d, 12f, 12g done; 12e (gate f476, UI walkthrough) waived by the operator 2026-12-17, not run; open: the Steps 2–11 cross-check (unblocked now that Step 11 is done)
+- [x] **Step 12:** Runbook completion: security model, compromise playbook, re-image, GitLab hygiene (R26, R27, D4) — done (12a–12d, 12f, 12g, and the Steps 2–11 cross-check on 2026-12-17; 12e, gate f476, waived by the operator the same day, not run)
 - [ ] **Step 13:** ⛔ Monitoring on CT 111 (R17); final handoff message (D5)
 
 ---

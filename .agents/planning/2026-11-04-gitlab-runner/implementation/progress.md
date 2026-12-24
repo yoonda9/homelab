@@ -43,15 +43,14 @@
 
 ## Remaining
 
-Updated 2026-12-17: gate f476 waived (see the entry at the end).
+Updated 2026-12-17: gate f476 waived, Step 12 cross-check done (see the entries at the end).
 
 - Live: Steps 1–11. Tofu runs from the main checkout only (its state, serial 37, holds VM 120 and its firewall objects; `terraform_data.gitlab_runner_operator_keys` was renamed to `service_vm_operator_keys` by a `moved` block on main). This worktree no longer keeps a state copy.
 - Open operator GATEs: none. f476 (Step 12e GitLab UI walkthrough) was waived by the operator on 2026-12-17 and closed without running.
 - Not yet filed:
   - Step 13 monitoring code and the `play-docker-host` gate (Step 11 took the blocked branch, so the recipe lands in Step 13). The firewall already admits `:9100`/`:9252` from .111.
-  - The Step 12 cross-check of Steps 2–11, now unblocked.
   - The D5 handoff message. Its GitLab actions are all done, fork pipelines included.
-- plan.md Checklist: Steps 1–11 checked; Step 12 carries a status annotation; Step 13 open.
+- plan.md Checklist: Steps 1–12 checked; Step 13 open.
 
 ## Decision: Step 12 ordering (2026-11-04, task 9405)
 
@@ -115,3 +114,12 @@ Chose (a): cut the remaining Step 12 rows now as docs-only work: 12b compromise 
   - Runbook: the Hairpin section now records the measured outcome, the evidence table, the capture command, a re-check for router changes, and the tunnel-path check. Guard `test_hairpin_body` flipped from "states the probe and the outcomes" to "records the measured outcome": dated lead and no "not yet measured", `**blocked**` in the lead, table rows by cell identity (internal 403, plex 200, admin ports closed), capture showing the source rewrite, a container vantage, the router re-check, and Access as the tunnel path's only gate. Runbook shape 18/18. 13 mutants all red, each on its own arm: the HEAD runbook (9 arms), and one each for the lead saying open, internal row 200, plex row 403, admin ports open, source kept, tunnel claim gone, "not yet measured" back, no container vantage, undated lead, router re-check dropped, internal row duplicated, and the capture removed.
   - Not covered: the block depends on the router's hairpin SNAT. A router that kept the source (.120) would be admitted; the runbook's re-check exists for that case.
 - Gate f476 (Step 12e) waived, 2026-12-17: the operator chose to close the GitLab UI walkthrough of the runbook's Rotate a token section without running it. Task closed; nothing in GitLab was opened or rotated. Not verified as a result: that the runner page's Reset token control is where and what the runbook says. The rest of the section rests on earlier evidence: the ID-based endpoint is the one the plan chose, `test_references_resolve` (12g) checks that `just play-runner` and the vault file path exist, the vault key is the one `config.toml.j2` reads, and `gitlab-runner verify` passed at Step 9. If a real rotation ever finds the UI path differs, fix the runbook then.
+- Step 12 cross-check of Steps 2–11, 2026-12-17: every section the plan's Steps 2–11 ask for is present (create the VM, upgrade, clean disk, register, add a project, rotate, troubleshooting, firewall with enable sequence, rollback, verification and re-image, hairpin). Checked each against what is built and fixed the drift:
+  - Create the VM: the plan now adds the VM's firewall ipset, options and rules too (stage 1 is the default), and the keys guard is the shared `service_vm_operator_keys`. Tofu runs from the main checkout. Recovery points at `just runner-reimage gitlab-runner-pve`; the targeted `tofu destroy` would strand the firewall objects.
+  - The second runner, `lumologic-protected-build` (id 60996605, 9f991ed on 2026-12-08), was undocumented. The intro names both runners; Register explains a protected runner; Security model states that a protected runner on a shared VM does not isolate protected variables (any job may start a privileged dind, which is root on the VM). Rotate replaces that runner's key only. Read-only `glab api runners/:id`: both locked, max timeout 5400; lumologic-pve not_protected and untagged on; the protected one ref_protected, tag `protected-build`, untagged off, and an empty GitLab description (the runbook asks for the runner name; an operator UI fix, not done).
+  - Re-image never said to run the play: the compromise playbook is now 5 steps (pause; re-image with the VM key, `ssh-keygen -R`, firewall check; reset every runner's token; converge with `just play-runner` twice, verify, then unpause; rotate CI variables). Routine re-image uses steps 2-4; Firewall > Re-image points at the play.
+  - Clean disk: after `qm resize`, set `disk_gb` to match; growpart/resize2fs for `/` (ext4 on sda1, read on VM 120).
+  - Troubleshooting gained Step 6 (`just runner-smoke`) and Step 7 (LAN unreachable by design) entries.
+  - Hairpin: YouTrack's public name became `track` (DEC-019) the same day. Measured from VM 120: track (and the then redirect-only youtrack) 403 through the hairpin (plex control 200), 302 to Access through the tunnel; the runbook records the track result. On rebase (2026-12-24) main's loops had already moved to `whoami grafana prometheus traefik track` (home and uptime removed 12-21, youtrack left Cloudflare 12-22); kept main's loops, and the new arm pins `track` in both.
+  - Known limits: not monitored until Step 13 (`:9252` listens, `:9100` has nothing, host-disk does not cover VM 120).
+  - Guard: runbook shape 20/20 (+2 tests: `test_clean_disk_body`, whose resize arm reads the disk interface from `dev_vm`, and `test_runners_cross_check`, which censuses vars.yml runner names and `gitlab_runners` keys). The HEAD runbook reds 11 tests; 14 mutants all killed, each on its target arm (two first-draft mutants survived because they left a second copy of the claim; re-run as full deletions, both killed). `just test` 67/68, the failure the known environmental plex-latency one (its jsonl exists only in main).

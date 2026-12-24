@@ -1,8 +1,10 @@
 """Shape tests for docs/runbooks/gitlab-runner.md (gitlab-runner Step 2e).
 
 Pins the section headings and the filled-in bodies (create the VM, register,
-add a project, rotate, security, hygiene, compromise, firewall, ...). Later steps
-extend REQUIRED_HEADINGS as they fill sections in. Stdlib only.
+add a project, rotate, security, hygiene, compromise, firewall, ...). The Step 12
+cross-check (2026-12-17) adds the arms that tie the runbook to what Steps 2-11
+built: clean disk, the declared runners and VM keys, re-image convergence.
+Stdlib only.
 """
 
 import pathlib
@@ -65,6 +67,13 @@ def test_create_vm_body() -> bool:
         "just plan": "just plan" in s,
         "just apply": "just apply" in s,
         "qm guest exec": "qm guest exec" in s,
+        # Step 12 cross-check (2026-12-17): stage 1 is the default, so a fresh VM's
+        # plan also adds its firewall objects; the keys guard is shared and exists.
+        "plan expects the VM's firewall objects too": "ipset, options and rules" in s
+        and re.search(r"exactly one VM to add", s) is None,
+        "Tofu from the main checkout": "main checkout" in s,
+        # A targeted destroy of the VM alone strands its firewall objects.
+        "recovery re-images, no targeted destroy": "just runner-reimage" in s and "destroy -target" not in s,
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"create-the-VM section is filled in (missing: {bad})")
@@ -76,6 +85,13 @@ def test_security_model_body() -> bool:
         "Developer-or-above = root claim": re.search(r"Developer", s) and re.search(r"root\s+on\s+the\s+runner\s+VM", s),
         "all its tokens": re.search(r"all\s+its\s+tokens", s) is not None,
         "trusted projects only": re.search(r"only\s+trusted\s+projects", s, re.I) is not None,
+        # 2026-12-08 added a protected runner on the same VM: the flag picks jobs, it
+        # does not isolate them from a privileged dind on the other runner.
+        "protected runner on a shared VM does not isolate": re.search(
+            r"protected runner on this VM does not", s
+        )
+        is not None
+        and re.search(r"its own\s+VM", s) is not None,
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"security-model section states the trust boundary (missing: {bad})")
@@ -107,6 +123,9 @@ def test_known_limits_body() -> bool:
         "no Alertmanager": "Alertmanager" in s,
         "split manager follow-up": re.search(r"split manager", s, re.I) is not None,
         "sysbox follow-up": re.search(r"sysbox", s, re.I) is not None,
+        # Flip this arm when Step 13 lands the scrape jobs and the host-disk arm.
+        "not monitored until Step 13": re.search(r"Not monitored yet \(plan Step 13\)", s) is not None
+        and "host-disk" in s,
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"known-limits section names the three limits (missing: {bad})")
@@ -127,6 +146,7 @@ def test_hairpin_body() -> bool:
     internal = _table_row(s, "`whoami`", "`grafana`", "`prometheus`", "`traefik`")
     control = _table_row(s, "`plex`", "/identity")
     admin = _table_row(s, "router admin ports")
+    loops = [ln for ln in s.splitlines() if ln.startswith("for h in ")]
     checks = {
         "WAN IP": "WAN IP" in s,
         "whoami probe": "whoami" in s and "curl" in s,
@@ -145,6 +165,8 @@ def test_hairpin_body() -> bool:
         and re.search(r"rewrites the source to the WAN IP", s) is not None,
         "measured from a job container": re.search(r"container on VM 120", s) is not None,
         "re-check after a router change": re.search(r"re-check it\s+after any router replacement", s) is not None,
+        "re-check loops include track (DEC-019)": len(loops) == 2
+        and all(re.search(r"\btrack\b", ln) for ln in loops),
         "tunnel path: Access is the only gate": "cloudflared" in s
         and "172.16.0.0/12" in s
         and re.search(r"Access is the only gate", s) is not None
@@ -174,6 +196,15 @@ def test_compromise_body() -> bool:
         "delete and recreate / ID reset": re.search(r"delete\s+and\s+recreate", s, re.I) is not None
         and re.search(r"\bID\b", s) is not None,
         "rotate CI variables": re.search(r"rotate", s, re.I) is not None and "CI variables" in s,
+        # Step 12 cross-check: a re-imaged VM has no runner until the play runs, both
+        # tokens were on it, and its host key changed.
+        "every runner's token on the VM": re.search(r"every runner on the VM", s) is not None,
+        "host key removed": "ssh-keygen -R" in s,
+        "converge before unpause": "just play-runner" in s
+        and "changed=0" in s
+        and "gitlab-runner verify" in s
+        and re.search(r"Unpause the runner\s+only now", s) is not None,
+        "NAME is the VM key, not a runner name": "just runner-reimage gitlab-runner-pve" in s,
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"compromise-playbook section lists the four steps (missing: {bad})")
@@ -185,6 +216,7 @@ def test_reimage_body() -> bool:
         "monthly": re.search(r"monthly", s, re.I) is not None,
         "on upgrades": re.search(r"upgrade", s, re.I) is not None,
         "SSH host key changes": re.search(r"host\s+key", s, re.I) is not None and re.search(r"chang", s) is not None,
+        "includes the converge step": re.search(r"steps 2-4", s) is not None and re.search(r"steps 2-3", s) is None,
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"routine-re-image section states cadence and host-key change (missing: {bad})")
@@ -223,6 +255,7 @@ def test_firewall_body() -> bool:
         "runner-reimage re-checks before unpause": "just runner-reimage" in s
         and "pve-firewall status" in s
         and re.search(r"unpause", s, re.I) is not None,
+        "re-image converges with the play": "just play-runner" in s,
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"firewall section states sequence, rollback, verification, re-image (missing: {bad})")
@@ -277,6 +310,7 @@ def test_rotate_body() -> bool:
         "token-based reset forbidden (literal path absent)": re.search(r"/runners/reset_authentication_token", s) is None,
         "token-based reset named as never": re.search(r"never[^.]*token-based", s, re.I) is not None,
         "new token into vault": "ansible-vault edit" in s,
+        "replaces that runner's key only": re.search(r"that\s+runner's value", s) is not None,
         "play": "just play-runner" in s,
         "runner id unchanged": re.search(r"runner\s+id[^.]*unchanged|unchanged[^.]*runner\s+id", s, re.I) is not None,
         "401 from verify means rotate": "401" in s and "gitlab-runner verify" in s and re.search(r"rotate", s, re.I) is not None,
@@ -300,6 +334,10 @@ def test_troubleshooting_body() -> bool:
         "pre-render assert names missing vault key": re.search(r"pre-render\s+assert", s, re.I) is not None
         and "vault_gitlab_runner_tokens" in s,
         "never paste token": re.search(r"never\s+paste", s, re.I) is not None,
+        # Step 12 cross-check: Steps 6 and 7 had no runbook entry.
+        "dind smoke test (Step 6)": "just runner-smoke" in s and "tls-ok" in s,
+        "LAN unreachable by design (Step 7)": re.search(r"cannot reach a LAN address", s) is not None
+        and "ci_egress" in s,
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"troubleshooting section covers offline, stuck, 401, assert (missing: {bad})")
@@ -325,6 +363,44 @@ def test_runner_vars_file() -> bool:
     }
     bad = [k for k, v in checks.items() if not v]
     return _report(not bad, f"runner vars file declares the live lumologic-pve entry, no secret (missing: {bad})")
+
+
+def test_clean_disk_body() -> bool:
+    """Step 12 cross-check: the Step 8 section (system df, manual prune, Docuum, resize)."""
+    s = _section(_body(), "Clean disk")
+    mod = REPO_ROOT / "tofu" / "modules" / "dev_vm" / "main.tf"
+    iface = re.search(r'interface\s*=\s*"(\w+)"', mod.read_text()) if mod.is_file() else None
+    checks = {
+        "docker system df": "docker system df" in s,
+        "manual prune via the timer's unit": "systemctl start ci-docker-prune" in s,
+        "Docuum's journal": "journalctl -u docuum" in s,
+        "no image prune -a advice": re.search(r"deliberately no `image prune -a`", s) is not None,
+        # The resized disk must be the one dev_vm creates.
+        "qm resize names the module's disk": iface is not None and f"qm resize 120 {iface.group(1)} " in s,
+        "disk_gb follows the resize": re.search(r"set `disk_gb`", s) is not None,
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"clean-disk section covers df, prune, Docuum, resize (missing: {bad})")
+
+
+def test_runners_cross_check() -> bool:
+    """Step 12 cross-check: the runbook names every declared runner and VM key."""
+    body = _body()
+    intro = body.split("## Table of contents", 1)[0]
+    vars_f = REPO_ROOT / "ansible" / "group_vars" / "gitlab_runner" / "vars.yml"
+    names = re.findall(r"^  - name: ([\w-]+)", vars_f.read_text(), re.M) if vars_f.is_file() else []
+    loc = REPO_ROOT / "tofu" / "locals.tf"
+    m = re.search(r"^\s*gitlab_runners\s*=\s*\{(.*?)^  \}", loc.read_text(), re.M | re.S) if loc.is_file() else None
+    vm_keys = re.findall(r'^\s*"([\w-]+)"\s*=\s*\{', m.group(1), re.M) if m else []
+    reimage = re.findall(r"just runner-reimage ([a-z][\w-]*)", body)
+    checks = {
+        "vars declare runners and tofu declares VMs": bool(names) and bool(vm_keys),
+        f"intro names every declared runner {names}": all(f"`{n}`" in intro for n in names),
+        f"runner-reimage examples use a gitlab_runners key {vm_keys}": bool(reimage)
+        and all(r in vm_keys for r in reimage),
+    }
+    bad = [k for k, v in checks.items() if not v]
+    return _report(not bad, f"runbook matches the declared runners and VM keys (failing: {bad})")
 
 
 def test_heading_order_and_uniqueness() -> bool:
@@ -382,6 +458,8 @@ def main() -> int:
         test_rotate_body(),
         test_troubleshooting_body(),
         test_runner_vars_file(),
+        test_clean_disk_body(),
+        test_runners_cross_check(),
         test_security_model_body(),
         test_hygiene_body(),
         test_compromise_body(),
