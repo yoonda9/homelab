@@ -70,12 +70,12 @@ def test_jvm_options_and_needrestart() -> bool:
     t = _read("defaults/main.yml")
     jvm = re.search(r"^youtrack_jvm_options:\s*\n((?:[ \t]+-.*\n?)+)", t, re.M)
     j = jvm.group(1) if jvm else ""
-    jvm_ok = "-Ddisable.configuration.wizard.on.upgrade=true" in j and "-Djetbrains.hub.auth.login.throttling.enabled=true" in j
+    jvm_ok = bool(re.search(r"-Xmx\d+m", j)) and "-Djetbrains.hub.auth.login.throttling.enabled=true" in j
     nr = _default("vm_harden_needrestart_exclude") or ""
     nr_ok = bool(re.search(r"docker", nr) and re.search(r"containerd", nr)) or bool(
         re.search(r"^vm_harden_needrestart_exclude:[^\n]*\n\s+- docker\s*\n\s+- containerd", t, re.M)
     )
-    return _report(jvm_ok and nr_ok, "both -J options and the docker/containerd needrestart exclusions are defaults")
+    return _report(jvm_ok and nr_ok, "the heap limit, login throttling and the docker/containerd needrestart exclusions are defaults")
 
 
 def test_meta_depends_on_geerlingguy_docker() -> bool:
@@ -155,7 +155,7 @@ def test_run_task() -> bool:
         "inspects State.Running": "State.Running" in t,
         "compares image": "Config.Image" in t and "{{ youtrack_image }}" in t,
         "config drift from compose render": "youtrack_compose_render" in t and "youtrack_compose_render" in compose,
-        "configure drift": "youtrack_configure_wanted" in t,
+        "configure drift": "youtrack_jvmoptions_render is changed" in t,
         "compose up -d": "compose.yml up -d" in t,
         "waits 200/302/401": "status_code: [200, 302, 401]" in t and "status in [200, 302, 401]" in t and "127.0.0.1:{{ youtrack_listen_port }}" in t,
         "retries": "retries:" in t and "until:" in t,
@@ -168,38 +168,32 @@ def test_run_task() -> bool:
 
 
 def test_configure_task() -> bool:
+    """2026.3 has no `configure` command: the role renders the whole argument file."""
     t = _read("tasks/configure.yml")
-    main = _read("tasks/main.yml")
+    j = _read("templates/youtrack.jvmoptions.j2")
+    blocks = re.split(r"(?m)^- name:", t)[1:]
+    stop = [b for b in blocks if "compose.yml stop -t {{ youtrack_stop_grace" in b]
     checks = {
-        "stamp under conf/": "{{ youtrack_root }}/conf/.homelab-configure-args" in t,
-        "stamp not at root": not re.search(r"\{\{ youtrack_root \}\}/\.homelab-configure-args", t),
-        "jvmoptions trigger": "{{ youtrack_root }}/conf/youtrack.jvmoptions" in t,
-        "base url arg": "--base-url={{ youtrack_base_url }}" in t,
-        "both -J via var": "youtrack_jvm_options" in t and "-J" in t,
-        "runs the pinned image": "docker run --rm" in t and "{{ youtrack_root }}/conf:/opt/youtrack/conf" in t and "{{ youtrack_image }}" in t and " configure" in t,
-        "no D11 switch": "single_call" not in t and "D11" not in t and _default("youtrack_configure_single_call") is None,
-        "exactly one configure run": len(re.findall(r"docker run --rm", t)) == 1
-            and re.search(r"configure \{\{ youtrack_configure_base_args \}\} \{\{ youtrack_configure_jvm_args \}\}", t) is not None,
-        "graceful stop": "compose.yml stop -t {{ youtrack_stop_grace" in t and not re.search(r"docker\s+(kill|rm\s+-f)", t),
-        "stamp written": "copy:" in t or "ansible.builtin.copy" in t,
-        "wired": bool(re.search(r"import_tasks:\s*configure\.yml", main)),
+        "renders the options file": "src: youtrack.jvmoptions.j2" in t and "{{ youtrack_root }}/conf/youtrack.jvmoptions" in t,
+        "base url line": "-Djetbrains.youtrack.baseUrl={{ youtrack_base_url }}\n" in j,
+        "container port line": "-Djetbrains.youtrack.port=8080\n" in j,
+        "every option rendered": bool(re.search(r"for option in youtrack_jvm_options.*\{\{ option \}\}", j, re.S)),
+        "no retired configure run": "docker run" not in t and "-J" not in t + j,
+        "one graceful stop, only on change": len(stop) == 1 and "when: youtrack_jvmoptions_render is changed" in stop[0]
+            and not re.search(r"docker\s+(kill|rm\s+-f)", t),
+        "wired": bool(re.search(r"import_tasks:\s*configure\.yml", _read("tasks/main.yml"))),
     }
     bad = [k for k, v in checks.items() if not v]
-    return _report(not bad, f"configure.yml matches design 4.4 row 4 (failing: {bad})")
+    return _report(not bad, f"configure.yml renders the 2026.3 options file (failing: {bad})")
 
 
-def test_configure_removes_stale_jvmoptions() -> bool:
-    """configure -J options accumulate (measured on VM 112); a dropped entry stays active
-    unless youtrack.jvmoptions is deleted before the run, after the stop, under the same guard."""
-    t = _read("tasks/configure.yml")
-    tasks = re.split(r"(?m)^- name:", t)[1:]
-    rm = [i for i, b in enumerate(tasks)
-          if re.search(r"state:\s*absent", b) and "{{ youtrack_root }}/conf/youtrack.jvmoptions" in b
-          and "youtrack_configure_wanted | bool" in b]
-    run = [i for i, b in enumerate(tasks) if "docker run --rm" in b]
-    stop = [i for i, b in enumerate(tasks) if "compose.yml stop" in b]
-    ok = bool(rm and run and stop) and stop[0] < rm[0] < run[0]
-    return _report(ok, f"configure.yml deletes stale jvmoptions between stop and run (rm={rm}, stop={stop}, run={run})")
+def test_backup_confirmation_is_upgrade_only() -> bool:
+    """Left set, a later restore of a pre-2026.3 backup would skip the confirmation."""
+    c = _read("templates/compose.yml.j2")
+    name = "JETBRAINS_YOUTRACK_UPGRADE_BACKUP_CONFIRMED"
+    inside = re.search(r"\{% if youtrack_allow_upgrade \| bool %\}(.*?)\{% endif %\}", c, re.S)
+    ok = inside is not None and name in inside.group(1) and c.count(name) == 1
+    return _report(ok, "the upgrade confirmation is rendered only with youtrack_allow_upgrade")
 
 
 def test_no_ungraceful_docker_stop() -> bool:

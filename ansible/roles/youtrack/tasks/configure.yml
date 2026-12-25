@@ -1,55 +1,25 @@
 ---
-# Runs before the first start (design §4.4 row 4). The stamp lives INSIDE conf/ so a
-# restore that empties conf/ also drops it; a missing youtrack.jvmoptions is a mismatch too.
-- name: Compute the configure argument list
-  ansible.builtin.set_fact:
-    youtrack_configure_base_args: "--base-url={{ youtrack_base_url }}"
-    youtrack_configure_jvm_args: "{{ youtrack_jvm_options | map('regex_replace', '^', '-J') | join(' ') }}"
-
-- name: Read the configure stamp
-  ansible.builtin.slurp:
-    src: "{{ youtrack_root }}/conf/.homelab-configure-args"
-  register: youtrack_configure_stamp
-  failed_when: false
-
-- name: Look for the generated jvmoptions file
-  ansible.builtin.stat:
-    path: "{{ youtrack_root }}/conf/youtrack.jvmoptions"
-  register: youtrack_jvmoptions
-
-- name: Decide whether configure must run
-  ansible.builtin.set_fact:
-    youtrack_configure_wanted: >-
-      {{ not youtrack_jvmoptions.stat.exists
-         or (youtrack_configure_stamp.content | default('') | b64decode | trim)
-            != (youtrack_configure_base_args ~ ' ' ~ youtrack_configure_jvm_args) }}
-
-- name: Gracefully stop the container before reconfiguring
-  ansible.builtin.command: docker compose -f {{ youtrack_root }}/compose.yml stop -t {{ youtrack_stop_grace | regex_replace('s$', '') }}
-  when: youtrack_configure_wanted | bool
-  changed_when: true
-  failed_when: false
-
-# configure -J options accumulate across calls (measured on VM 112); dropping an entry
-# from youtrack_jvm_options would leave its line active. Rebuild the file from the wanted list.
-- name: Remove the generated jvmoptions so configure rebuilds it from the wanted list only
-  ansible.builtin.file:
-    path: "{{ youtrack_root }}/conf/youtrack.jvmoptions"
-    state: absent
-  when: youtrack_configure_wanted | bool
-
-- name: Run configure (base URL and JVM options in one call)
-  ansible.builtin.command: >-
-    docker run --rm -v {{ youtrack_root }}/conf:/opt/youtrack/conf
-    {{ youtrack_image }} configure {{ youtrack_configure_base_args }} {{ youtrack_configure_jvm_args }}
-  when: youtrack_configure_wanted | bool
-  changed_when: true
-
-- name: Write the configure stamp
-  ansible.builtin.copy:
-    dest: "{{ youtrack_root }}/conf/.homelab-configure-args"
-    content: "{{ youtrack_configure_base_args }} {{ youtrack_configure_jvm_args }}\n"
+# 2026.3 dropped the image's `configure` command; the server reads this Java argument
+# file at start, so the role owns it whole. On the upgrade from an older version the
+# image's migrator reads it too, may rewrite it, and the next play puts it back.
+- name: Render the JVM options file
+  ansible.builtin.template:
+    src: youtrack.jvmoptions.j2
+    dest: "{{ youtrack_root }}/conf/youtrack.jvmoptions"
     owner: "{{ youtrack_uid }}"
     group: "{{ youtrack_gid }}"
     mode: "0640"
-  when: youtrack_configure_wanted | bool
+  register: youtrack_jvmoptions_render
+
+- name: Remove the stamp of the retired configure command
+  ansible.builtin.file:
+    path: "{{ youtrack_root }}/conf/.homelab-configure-args"
+    state: absent
+
+# `compose up -d` does not restart a container for a changed bind-mounted file.
+# Not a handler: run.yml must start it again and wait within this same role.
+- name: Gracefully stop the container so it reads the new options # noqa: no-handler
+  ansible.builtin.command: docker compose -f {{ youtrack_root }}/compose.yml stop -t {{ youtrack_stop_grace | regex_replace('s$', '') }}
+  when: youtrack_jvmoptions_render is changed
+  changed_when: true
+  failed_when: false

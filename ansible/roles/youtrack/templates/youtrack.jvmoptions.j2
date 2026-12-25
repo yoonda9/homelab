@@ -1,0 +1,6 @@
+# Managed by Ansible (roles/youtrack). Do not edit by hand.
+-Djetbrains.youtrack.baseUrl={{ youtrack_base_url }}
+-Djetbrains.youtrack.port=8080
+{% for option in youtrack_jvm_options %}
+{{ option }}
+{% endfor %}

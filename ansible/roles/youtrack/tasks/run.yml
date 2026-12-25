@@ -14,7 +14,7 @@
          or youtrack_inspect.stdout.split(' ')[0] != 'true'
          or youtrack_inspect.stdout.split(' ')[1] != youtrack_image
          or youtrack_compose_render is changed
-         or youtrack_configure_wanted | bool }}
+         or youtrack_jvmoptions_render is changed }}
 
 - name: Start the container
   ansible.builtin.command: docker compose -f {{ youtrack_root }}/compose.yml up -d

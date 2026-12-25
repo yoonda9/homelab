@@ -5,6 +5,11 @@ services:
     container_name: youtrack
     restart: unless-stopped
     stop_grace_period: "{{ youtrack_stop_grace }}"
+{% if youtrack_allow_upgrade | bool %}
+    # Upgrade run only: the guard has just checked a fresh backup. The next play drops it.
+    environment:
+      JETBRAINS_YOUTRACK_UPGRADE_BACKUP_CONFIRMED: "true"
+{% endif %}
     ports:
       - "{{ youtrack_listen_port }}:8080"
     volumes:

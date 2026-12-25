@@ -54,9 +54,8 @@ was ever without Access):
    new name.
 5. `ansible-playbook site.yml --limit docker_host` (from `ansible/`): the
    youtrack routers move to `track` and the redirect routers appear.
-6. `just play-youtrack`: the base URL changed, so `configure
-   --base-url=https://track.yoonnation.com` runs again and restarts the
-   container once.
+6. `just play-youtrack`: the base URL changed, so the options file is rendered
+   again and the container restarts once.
 7. On LAN machines change the hosts entry to
    `192.168.1.111 track.yoonnation.com` (during the switch it also carried the
    old name).
@@ -326,7 +325,8 @@ Rolling back a failed upgrade is a restore (next section), never a downgrade.
 
 1. Take a backup now: trigger one in *Administration > Database Backup* and wait
    until it finishes. The guard wants the newest archive under 60 minutes old,
-   passing `tar -tzf`, with no partial file beside it.
+   passing `tar -tzf`, with no partial file beside it. The archive must hold files
+   under both `hub/` and `youtrack/`.
 2. Copy that archive off the VM by hand (see Restore, by-hand off-VM copy). The
    backup phase is deferred, so this copy is the only one that survives the VM.
 3. Bump the `youtrack_image` pin (tag and digest together) in
@@ -337,15 +337,19 @@ Rolling back a failed upgrade is a restore (next section), never a downgrade.
    just play-youtrack -e youtrack_allow_upgrade=true
    ```
 
+   The flag also sets `JETBRAINS_YOUTRACK_UPGRADE_BACKUP_CONFIRMED`, which 2026.3
+   and later require before they migrate an older database.
+
 5. Verify: the readiness wait passes, sign in, open LUMO, and run
    `just yt-bootstrap --dry-run` (expect no drift). Then `just play-youtrack`
-   again: `changed=0`.
+   again: it drops the confirmation and restarts the container once. A third run
+   gives `changed=0`.
 6. If it breaks, go to Restore and bring the **old** pin back. Do not lower the
    pin and re-run the play: the guard refuses decreases.
 
 ## Restore
 
-Restore is wizard-only and is also the rollback for a failed upgrade. It is
+Restore is also the rollback for a failed upgrade. It is
 untested until the deferred restore drill, so move things aside and never delete
 first.
 
@@ -366,11 +370,23 @@ Procedure:
 2. Move `data/` and `conf/` aside (for example to `/srv/youtrack/aside-<date>/`)
    and remove `/srv/youtrack/.deployed-image`. Do not delete them yet.
 3. Put the archive into `/srv/youtrack/backups/`.
-4. Start the **same or newer** image tag as the archive (for an upgrade
-   rollback, the old pin) and open the wizard on `http://192.168.1.112:8080`
-   from the LAN: choose *Upgrade*, then select the backup.
-5. Run `just play-youtrack`: the configure stamp lived in `conf/`, so the play
-   applies it again.
+4. Create empty `data/` and `conf/` owned by `13001:13001`. Since 2026.3 the image
+   restores from the command line, there is no wizard. Use the image that made the
+   archive:
+
+   ```
+   cd /srv/youtrack
+   docker run --rm -v $PWD/data:/opt/youtrack/data -v $PWD/conf:/opt/youtrack/conf \
+     -v $PWD/logs:/opt/youtrack/logs -v $PWD/backups:/opt/youtrack/backups \
+     <image> restore /opt/youtrack/backups/<archive>.tar.gz
+   ```
+
+   Rolling back to 2026.2 is different: check out the repo at `d843ab5` (its role
+   still runs the old `configure` command), start the 2026.2 pin, open the wizard on
+   `http://192.168.1.112:8080` from the LAN, choose *Upgrade*, then the backup.
+5. Run `just play-youtrack`: it renders `conf/youtrack.jvmoptions` again (base URL,
+   port, heap). On 2026.2 the configure stamp lived in `conf/`, so that role
+   reapplies too.
 6. Verify (sign in, projects present), and only then delete the moved-aside
    copies.
 

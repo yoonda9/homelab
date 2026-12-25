@@ -3,7 +3,7 @@
 # only youtrack_bootstrap. Keeping them in defaults lets a later drill group reuse the role.
 
 # Single pin: a guard requires both the tag and the digest.
-youtrack_image: "jetbrains/youtrack:2026.2.19840@sha256:3415da5636d31531cb6878306aabb2ecd11a922d5c2f3c3188ac77095a22498a"
+youtrack_image: "jetbrains/youtrack:2026.3.22691@sha256:23221fee4a00386a8711640ab79b55a47cf763974fb36d3323186fa02bd4cca3"
 youtrack_root: /srv/youtrack
 youtrack_uid: 13001
 youtrack_gid: 13001
@@ -14,9 +14,11 @@ youtrack_base_url: https://track.yoonnation.com
 # Must equal the firewall dport and docker_host_youtrack_url.
 youtrack_listen_port: 8080
 
-# Rendered as -J<option> on the configure command line.
+# One Java option per line in conf/youtrack.jvmoptions. The heap is explicit: 2026.3
+# defaults to half the RAM, too much for a 4 GB VM that also runs text recognition
+# outside the heap. 1 GB is what 2026.2 used by default.
 youtrack_jvm_options:
-  - -Ddisable.configuration.wizard.on.upgrade=true
+  - -Xmx1024m
   - -Djetbrains.hub.auth.login.throttling.enabled=true
 
 youtrack_stop_grace: 60s
