@@ -74,13 +74,13 @@ reaching the box over **v4 or v6** is let through the direct path identically.
 **`plex.yoonnation.com` must NOT be captured by this split-DNS override.** Plex
 is **not** routed through Cloudflare (media ToS) and is **not** part of the
 dashboard dual-path: tailnet clients use CT 110's own node
-(`plex.comet-wrasse.ts.net:32400`, see `plex-tailscale.md`). Its **grey** (DNS-only)
-**`A` record** serves browsers on the LAN.
+(`https://plex.comet-wrasse.ts.net`, see `plex-tailscale.md`). The name has no public
+record; the router's DNS answers `192.168.1.110` for LAN clients.
 
 If the override is scoped to the specific dashboard hosts, Plex is untouched by
 construction. If you instead point a restricted nameserver at the whole
-`yoonnation.com` zone, make sure that resolver **returns the same grey `A` record
-for `plex`** that public DNS holds, so Plex resolution is **unaffected**. Either way the rule
+`yoonnation.com` zone, make sure that resolver **returns `192.168.1.110` for
+`plex`**, as the router does, so Plex resolution is **unaffected**. Either way the rule
 is the same: the split-DNS override **must not break** Plex resolution.
 
 ---
