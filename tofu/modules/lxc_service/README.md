@@ -39,6 +39,8 @@ It is the single module behind every service CT: the plain docker-host CT
   working because the Ansible inventory uses raw IPs. This broke CT 110 on
   2026-07-23. Uses the provider's `servers` list, not the deprecated singular
   `server`. See `docs/runbooks/tailscale-split-dns.md`.
+- `firewall` (default `false`) puts eth0 behind the Proxmox firewall. It filters
+  nothing until the container has firewall options: see `modules/ct_firewall`.
 - Bind mounts require the provider to authenticate as `root@pam`; the idmap
   requires provider SSH (`ssh { agent = true }` in the root `providers.tf`).
 - `gid_maps`/`uid_maps` are merged into the provider's flat `idmap` blocks with

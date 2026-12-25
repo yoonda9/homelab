@@ -160,6 +160,9 @@ module "plex" {
     },
   ]
 
+  # Inert until plex_firewall.tf's objects exist. Changing it restarts the CT.
+  firewall = true
+
   gid_maps = local.plex_gid_maps
   uid_maps = local.plex_uid_maps
 
