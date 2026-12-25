@@ -56,9 +56,10 @@ http:
           - "fd7a:115c:a1e0::/48"
           - "172.16.0.0/12"
 
-  # Plex is the ONLY public router (design §E.1). Unlike every internal router it
-  # carries security-headers but NOT internal-allowlist, so it is reachable from the
-  # WAN via the port-forward 80/443 -> .111 (docs/runbooks/host-bootstrap.md §4).
+  # Plex is internal-only like every other router: LAN and tailnet browsers. It was
+  # the one public router until 2026-12; away from home, clients now reach CT 110's
+  # own tailnet node instead (docs/runbooks/plex-tailscale.md), so nothing here
+  # needs the WAN. Plex apps dial :32400 directly and never use this route.
   # Plex runs outside Docker, so it is routed here (file provider) rather than by
   # docker labels. certResolver stays the {{ acme_resolver }} var so the Step-11
   # DNS-01 flip is one variable.
@@ -69,13 +70,14 @@ http:
         - websecure
       service: plex
       middlewares:
+        - internal-allowlist@file
         - security-headers@file
       tls:
         certResolver: "{{ acme_resolver }}"
 
-    # Public plex over plain HTTP (WAN port-forward :80 -> .111). Unlike the
-    # tunnel hosts this KEEPS the http->https upgrade the removed `web` entrypoint
-    # redirect used to provide, via the redirect-to-https middleware. No `tls`
+    # plex over plain HTTP. Unlike the tunnel hosts this KEEPS the http->https
+    # upgrade the removed `web` entrypoint redirect used to provide, via the
+    # redirect-to-https middleware (allowlist first). No `tls`
     # block — it only redirects; the websecure plex router above serves the TLS
     # traffic. This is why dropping the global entrypoint redirect is safe.
     plex-web:
@@ -84,6 +86,7 @@ http:
         - web
       service: plex
       middlewares:
+        - internal-allowlist@file
         - redirect-to-https@file
 
     # Hardened Traefik dashboard/API (Step 3, design §6). Serves the built-in

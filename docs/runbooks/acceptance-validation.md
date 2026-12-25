@@ -14,7 +14,7 @@ with no manual fiddling **beyond the already-documented host prerequisites**:
 
 - API token, provider SSH, host GIDs, router port-forward → `host-bootstrap.md`
 - DAS/ZFS pool import + `/tank/Media` → `das-zfs-migration.md`
-- Plex claim / Custom server access URLs → `plex-claim.md`
+- Plex claim → `plex-claim.md`; Plex remote access → `plex-tailscale.md`
 
 Do **not** duplicate those steps here — complete them once, then follow this
 cycle.
@@ -92,17 +92,16 @@ ssh root@pve "pct exec 110 -- ls -l /dev/dri"
 - Play a transcoding title and confirm the Plex Dashboard shows
   **`Transcode (hw)`** (not `(sw)`). Requires Plex Pass — see `plex-claim.md`.
 
-### 2.3 Plex is reachable and trusted from the public internet
+### 2.3 Plex: tailnet yes, internet no
 
-From a host **off the LAN** (cellular / external network — true WAN):
+Run the phone table in `plex-tailscale.md` §4. Then, from a host **off the LAN with
+Tailscale off** (true WAN), with `<home-IP>` read from the router:
 
 ```bash
-curl -I https://plex.yoonnation.com
+for p in 32400 21056 80 443; do nc -zvw5 <home-IP> $p; done   # expect: all fail
 ```
 
-- Returns **`200`** (or a normal Plex redirect to `/web`), served over a valid,
-  browser-trusted Let's Encrypt certificate (no TLS warning).
-- This is the **only** service that answers from WAN.
+**No** service answers from WAN.
 
 ### 2.4 Internal dashboards: LAN-only, valid certs, WAN-blocked
 
@@ -120,21 +119,25 @@ done
 
 ### 2.5 Adversarial WAN-block (the headline invariant)
 
-From the **same off-LAN host** used in §2.3, prove the Plex-only-public
-boundary holds — `grafana` (representative of every internal dashboard) must be
-**blocked from WAN** while `plex` still answers:
+From the **same off-LAN host** used in §2.3:
 
 ```bash
-# From WAN — MUST be refused (connection refused / 403 / timeout), NEVER 200:
-curl -I --max-time 10 https://grafana.yoonnation.com   # expect failure, NOT 200
-# …while, from the same WAN vantage point, Plex still answers:
-curl -I https://plex.yoonnation.com                    # expect 200
+# From WAN — neither may ever return 200 without a login:
+curl -I --max-time 10 https://grafana.yoonnation.com   # expect a 302 to Cloudflare Access
+curl -I --max-time 10 --resolve plex.yoonnation.com:443:<home-IP> \
+  https://plex.yoonnation.com                          # expect a timeout (403 if :443 is forwarded)
 ```
 
-Sign-off requires **both**: `grafana.yoonnation.com` unreachable from WAN **and**
-`plex.yoonnation.com` returning `200` from WAN, simultaneously. If an internal
-dashboard answers `200` from WAN, the deployment FAILS acceptance — re-check the
-Traefik router rules and the `internal-allowlist@file` middleware before sign-off.
+A `200` from either means the deployment FAILS acceptance — re-check the Traefik
+router rules and the `internal-allowlist@file` middleware before sign-off.
+
+**IPv6 must not bypass the allowlist.** From another LAN host, using CT 111's global
+IPv6 address, the connection must be **refused**:
+
+```bash
+curl -skI --max-time 5 --resolve "prometheus.yoonnation.com:443:[<ct111-ipv6>]" \
+  https://prometheus.yoonnation.com                    # expect connection refused
+```
 
 ### 2.6 Cloudflare Access — allow/deny by identity (the tunnel path)
 
@@ -174,7 +177,8 @@ Access prompt appears on the direct path.
 
 ### 2.8 WAN direct-hit `:443` with a dashboard `Host` → **403** (load-bearing)
 
-The Plex port-forward opens `:443` on the home IP for **every** `Host`, so a WAN
+No port is forwarded, so this normally times out. If `:443` is ever forwarded, it
+opens for **every** `Host`, and a WAN
 attacker can point a dashboard hostname straight at the home IP and skip the
 tunnel/Access entirely. The `internal-allowlist` middleware is the load-bearing
 gate that stops this. From a **WAN** host (cellular / off-LAN), hit the home IP
@@ -187,7 +191,7 @@ curl -I --max-time 10 --resolve grafana.yoonnation.com:443:<home-IP> \
   https://grafana.yoonnation.com                 # expect 403 (internal-allowlist)
 ```
 
-This **MUST** return **`403`** (the request originates outside every
+This **MUST** return **`403`**, or time out with no forward (the request originates outside every
 `internal-allowlist` range). A `200` here means the allow-list gate is not
 covering the port-forward path → the deployment **FAILS** acceptance. Repeat for
 `traefik.yoonnation.com` (the dashboard host) — also **403**.
@@ -229,16 +233,16 @@ Acceptance passes when, after a clean §1 rebuild-from-code:
 - [ ] `just test` (offline gate) is green.
 - [ ] CTs 110/111 created purely from `just apply`.
 - [ ] `vainfo` → `iHD`; Plex Dashboard → `Transcode (hw)`.
-- [ ] `https://plex.yoonnation.com` → `200` + valid LE cert **from WAN**.
+- [ ] Plex plays over Tailscale and **no port answers from WAN** (§2.3).
 - [ ] grafana / prometheus reachable on **LAN** with valid certs.
-- [ ] `grafana.yoonnation.com` **blocked from WAN** while `plex.yoonnation.com`
-      stays `200` (§2.5).
+- [ ] `grafana.yoonnation.com` and `plex.yoonnation.com` **blocked from WAN**, and
+      CT 111 refuses IPv6 on `:443` (§2.5).
 - [ ] Cloudflare **Access allows** `emmanuelx08@gmail.com` and **denies** every
       other identity on the tunnel path (§2.6).
 - [ ] On-tailnet **direct dual-path** resolves to `192.168.1.111` and loads over
       both **IPv4 and IPv6** with no Access prompt (§2.7).
 - [ ] **WAN direct `:443`** with a dashboard `Host` header returns **`403`**
-      (`internal-allowlist` gate holds over the Plex port-forward) (§2.8).
+      or times out (`internal-allowlist` gate, no port-forward) (§2.8).
 - [ ] Every host serves a **browser-trusted LE prod** cert; **no leftover staging
       cert**; **no `noTLSVerify`** remains on any ingress; no `:8080` (§2.9).
 - [ ] A repeat `just play` reports no changes (idempotent).

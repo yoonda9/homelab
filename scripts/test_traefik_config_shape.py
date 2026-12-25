@@ -863,7 +863,7 @@ def _router_block(body: str, name: str) -> str:
     return _key_bounded_block(_routers_block(body), name, 4)
 
 
-def test_plex_public_router_present() -> bool:
+def test_plex_router_present() -> bool:
     """Step-9: dynamic.yml.j2 defines the file-provider `plex` router (AC2/AC3).
 
     EVERY PRESENCE PIN IS ASKED OF THE `plex` ROUTER'S OWN BLOCK — Step-2a F1,
@@ -900,7 +900,7 @@ def test_plex_public_router_present() -> bool:
     hardcoded = re.search(r'certResolver:\s*"?le-(http|dns-cf)\b', routers) is not None
     ok = host and websecure and service and var_driven and not hardcoded
     print(
-        f"{'OK' if ok else 'FAIL'}: plex public router present "
+        f"{'OK' if ok else 'FAIL'}: plex router present "
         f"(host={host}, websecure={websecure}, service={service}, "
         f"var_resolver={var_driven}, hardcoded={hardcoded})"
     )
@@ -938,46 +938,71 @@ def test_plex_service_backend_32400() -> bool:
     return ok
 
 
-def test_plex_router_is_public_not_allowlisted() -> bool:
-    """Step-9: plex is the ONLY public router — no allowlist (security-critical).
+def test_every_file_provider_router_is_internal() -> bool:
+    """EVERY router in dynamic.yml.j2 carries internal-allowlist, plex included.
 
-    The plex router carries security-headers but NO allowlist (neither the removed
-    lan-allowlist nor the Step-2 internal-allowlist), while the internal whoami router
-    carries internal-allowlist (regression guard on the allowlist split). Scoped to the
-    plex router's own block (not the whole routers section) because the Step-3
-    `traefik-dashboard` router now also lives under `routers:` and DOES carry
-    internal-allowlist — a section-wide "allowlist not in routers" would false-fail.
+    Until 2026-12 plex was the one public router and this clause pinned the ABSENCE
+    of an allowlist on it. The claim is now the stronger, universal one: no router is
+    exempt, so a new public router reddens here without anyone naming it. The two
+    plex routers are required by name, so an empty read cannot pass.
     """
-    plex = _router_block(_read(DYNAMIC), "plex")
-    plex_no_allowlist = "allowlist" not in plex
-    plex_has_headers = "security-headers" in plex
-    compose = _read(COMPOSE)
-    whoami_allowlist = INTERNAL_ALLOWLIST_REF in _label_members(
-        _service_label_map(compose, "whoami").get(
-            "traefik.http.routers.whoami.middlewares", ""
-        )
+    dynamic = _read(DYNAMIC)
+    names = [
+        key[1] for key in (_yaml_key(line) for line in _strip_comments(_routers_block(dynamic)).splitlines())
+        if key and key[0] == 4
+    ]
+    middlewares = {n: _param_values(_strip_comments(_router_block(dynamic, n)), "middlewares") for n in names}
+    exposed = [n for n, mw in middlewares.items() if "internal-allowlist@file" not in mw]
+    plex_ok = (
+        middlewares.get("plex") == ["internal-allowlist@file", "security-headers@file"]
+        and middlewares.get("plex-web") == ["internal-allowlist@file", "redirect-to-https@file"]
     )
-    ok = plex_no_allowlist and plex_has_headers and whoami_allowlist
+    ok = plex_ok and not exposed
     print(
-        f"{'OK' if ok else 'FAIL'}: plex router public (no allowlist), whoami still internal "
-        f"(plex_no_allowlist={plex_no_allowlist}, plex_headers={plex_has_headers}, "
-        f"whoami_allowlist={whoami_allowlist})"
+        f"{'OK' if ok else 'FAIL'}: every file-provider router is internal-allowlisted "
+        f"(routers={names}, exposed={exposed}, plex_ok={plex_ok})"
     )
     return ok
 
 
-def test_public_services_is_exactly_plex() -> bool:
-    """Step-9: group_vars public_services is exactly [plex] — nothing else promoted.
+def test_traefik_publishes_ipv4_only() -> bool:
+    """Traefik's ports are bound to 0.0.0.0, never to [::].
 
-    Step-2a F1, round 11: the list is read through `_top_level_list`, so a column-0
-    comment cannot end it three entries early. This is the clause whose whole job is
-    "nothing else promoted" and it printed `entries=['plex']` about a list holding
-    `['plex', 'prometheus']` (B1).
+    A bare "443:443" also publishes on [::], and with no IPv6 on the compose network
+    docker-proxy relays those connections from the bridge gateway, an address inside
+    internal-allowlist's 172.16.0.0/12. Every internal router was open to any IPv6
+    client that could reach the CT (measured 2026-12-23).
     """
-    all_yml = _read(ANSIBLE / "group_vars" / "all" / "vars.yml")
-    entries = _top_level_list(all_yml, "public_services")
-    ok = entries == ["plex"]
-    print(f"{'OK' if ok else 'FAIL'}: public_services is exactly [plex] (entries={entries})")
+    ports = _service_published_ports(_compose_service_block(_read(COMPOSE), "traefik"))
+    ok = ports == ["0.0.0.0:80:80", "0.0.0.0:443:443"]
+    print(f"{'OK' if ok else 'FAIL'}: traefik publishes on IPv4 only (ports={ports})")
+    return ok
+
+
+def test_proxied_probe_reaches_traefik_locally() -> bool:
+    """blackbox-exporter resolves plex.<domain> to this host, not to public DNS.
+
+    Through public DNS the probe arrives with the WAN IP as its source, which plex's
+    internal-allowlist answers 403, and PlexProbeDown would fire on a healthy Plex.
+    """
+    block = _strip_comments(_compose_service_block(_read(COMPOSE), "blackbox-exporter"))
+    m = re.search(r'(?m)^    extra_hosts:\s*\n((?:      - .*\n?)+)', block)
+    hosts = [_yaml_unquote(e) for e in re.findall(r'(?m)^      - (.*?)\s*$', m.group(1))] if m else []
+    ok = hosts == ["plex.{{ domain }}:host-gateway"]
+    print(f"{'OK' if ok else 'FAIL'}: the proxied Plex probe reaches Traefik on this host (extra_hosts={hosts})")
+    return ok
+
+
+def test_public_services_is_empty() -> bool:
+    """group_vars public_services is an explicit empty list: nothing is public.
+
+    Parsed as YAML rather than through `_top_level_list`, which reads block entries
+    only and answers None for the flow spelling `[]`.
+    """
+    data = yaml.safe_load(_read(ANSIBLE / "group_vars" / "all" / "vars.yml")) or {}
+    entries = data.get("public_services")
+    ok = entries == []
+    print(f"{'OK' if ok else 'FAIL'}: public_services is empty (entries={entries})")
     return ok
 
 
@@ -2262,7 +2287,9 @@ BLACKBOX_TOKEN_HEADER = "X-Plex-Token"
 # that reads a rendered config, so it carries `volumes:`. Spelled as its own
 # constant rather than by widening `SCRAPE_ONLY_KEYS`, which would hand a bind
 # mount to two services that must not have one.
-BLACKBOX_SERVICE_KEYS = SCRAPE_ONLY_KEYS | {"volumes"}
+# extra_hosts only changes what this container resolves; its one entry is pinned by
+# test_proxied_probe_reaches_traefik_locally.
+BLACKBOX_SERVICE_KEYS = SCRAPE_ONLY_KEYS | {"volumes", "extra_hosts"}
 # THE MODE IS A MEASUREMENT AND IT CONTRADICTS THE ROUTING THAT ORDERED IT.
 # The row was cut saying "prom/blackbox-exporter runs as nobody (uid 65534)
 # exactly like prom/prometheus, so 0644 is correct here for the same reason".
@@ -3221,6 +3248,10 @@ def _top_level_list(body: str, key: str) -> list | None:
     reddens the caller — the fail-closed direction an unresolved anchor already
     takes, and the reason absence pins may ask this instead of asking the raw text.
     """
+    # The flow spelling of an EMPTY list has no block to read. Only the empty one is
+    # accepted here; a populated flow list still answers None and reddens the caller.
+    if re.search(rf'(?m)^{re.escape(key)}:[ \t]*\[[ \t]*\][ \t]*(?:#.*)?$', body):
+        return []
     block = _key_bounded_block(body, key, 0)
     if not block.strip():
         return None
@@ -8949,7 +8980,7 @@ def test_prometheus_render_is_world_read_only_unpaid() -> bool:
 # (design §5 order) plus the Traefik dashboard and the whoami smoke route — all
 # internal-allowlisted, none in public_services. Step 8 refreshed the
 # documentation-only group_vars list so it no longer omits `traefik`/`whoami`.
-INTERNAL_SERVICES = EXTRAS + ["traefik", "whoami", "youtrack"]
+INTERNAL_SERVICES = EXTRAS + ["plex", "traefik", "whoami", "youtrack"]
 
 
 def test_internal_services_lists_all_internal() -> bool:
@@ -10364,10 +10395,12 @@ def main() -> int:
         test_tasks_idempotent_builtin_only(),
         test_no_plaintext_secrets(),
         test_site_applies_docker_host_role(),
-        test_plex_public_router_present(),
+        test_plex_router_present(),
         test_plex_service_backend_32400(),
-        test_plex_router_is_public_not_allowlisted(),
-        test_public_services_is_exactly_plex(),
+        test_every_file_provider_router_is_internal(),
+        test_traefik_publishes_ipv4_only(),
+        test_proxied_probe_reaches_traefik_locally(),
+        test_public_services_is_empty(),
         test_extras_services_present(),
         test_extras_internal_routers_allowlisted(),
         test_prometheus_never_public(),

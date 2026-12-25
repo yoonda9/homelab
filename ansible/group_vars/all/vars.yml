@@ -26,24 +26,23 @@ acme_ca_server: https://acme-v02.api.letsencrypt.org/directory
 # them — but they must not mislead a future operator, so Step 8 refreshed them to
 # match the tunnel + Access topology.
 #
-# public_services: Plex is the ONLY service exposed to the internet WITHOUT
-# Cloudflare Access in front of it — it stays public via the `:443` port-forward
-# with its own auth and a grey (DNS-only) home-IP A record (Cloudflare ToS bars
-# media through the proxy/tunnel). The internal dashboards below are ALSO
-# reachable from the internet, but only through the Cloudflare tunnel gated by a
-# per-host Access application (SSO + MFA) — so they are not "public" in the
-# unauthenticated sense Plex is.
-public_services:
-  - plex
+# public_services: nothing. No service is reachable from the internet without
+# Cloudflare Access or the tailnet in front of it. Plex was the one entry until
+# 2026-12; it now sits behind internal-allowlist, and remote playback uses CT 110's
+# own tailnet node (docs/runbooks/plex-tailscale.md). Plex must still never go
+# through the Cloudflare tunnel (its terms bar media).
+public_services: []
 
 # internal_services: LAN/Tailscale-only, Traefik-routed, behind the
 # `internal-allowlist` middleware. Off-tailnet they are reachable only via the
 # tunnel + Access; on-tailnet the split-DNS override resolves them directly to
-# 192.168.1.111 (the dual-path, R5). This is the FULL internal set — the two
+# 192.168.1.111 (the dual-path, R5). Plex is the exception: it
+# has no tunnel route. This is the FULL internal set — Plex, the two
 # monitoring extras (design §5 order) plus the Traefik dashboard
 # (traefik.{{ domain }}, api@internal) and the whoami smoke route.
 internal_services:
   - grafana
+  - plex
   - prometheus
   - traefik
   - whoami

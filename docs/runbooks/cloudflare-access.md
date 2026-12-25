@@ -40,11 +40,10 @@ The dashboard hostnames gated here (all `*.yoonnation.com`):
 | `prometheus.yoonnation.com` | Prometheus |
 | `whoami.yoonnation.com` | whoami smoke route |
 
-**Plex is excluded.** `plex.yoonnation.com` stays public via the existing
-`:443` **port-forward** with its own auth and is served the LE cert directly by
-Traefik — it is **not** routed through the Cloudflare tunnel/Access/proxy
-(Cloudflare's ToS bars media through the proxy). Leave its DNS record a **grey**
-(DNS-only) `A` record to the home IP.
+**Plex is excluded.** `plex.yoonnation.com` is **not** routed through the
+Cloudflare tunnel/Access/proxy (Cloudflare's ToS bars media through the proxy).
+It is internal-only: Traefik serves it on the LAN, and remote playback goes over
+Tailscale (`plex-tailscale.md`). Its DNS record stays **grey** (DNS-only).
 
 ---
 
@@ -64,8 +63,8 @@ In **Zero Trust → Access → Applications**, create a **self-hosted** applicat
 for **each** hostname in the table above — **one application per hostname**.
 
 > **Do NOT create a single `*.yoonnation.com` wildcard Access application.** A
-> wildcard app is fragile with respect to Plex — `plex.yoonnation.com` must stay
-> ungated and public, and a wildcard would try to gate it too. Use **per-host,
+> wildcard app is fragile with respect to Plex — `plex.yoonnation.com` never goes
+> through Cloudflare, and a wildcard would try to gate it too. Use **per-host,
 > self-hosted** applications so Plex is never caught by an Access policy.
 
 For each application:
@@ -136,7 +135,8 @@ From any browser, off the LAN:
 4. Confirm **no dashboard was ever reachable unauthenticated** — because every
    ingress was published only after its Access policy existed (Step A before
    Step B).
-5. `plex.yoonnation.com` is **unaffected** — still public, no SSO prompt.
+5. `plex.yoonnation.com` is **unaffected** — no SSO prompt, and 403 or no answer
+   from off the LAN.
 
 ---
 

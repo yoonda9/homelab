@@ -67,7 +67,7 @@ docker_host_pve_token_name: prometheus
 # service publishes no ports; TUNNEL_TOKEN comes from the vault via env.j2.
 docker_host_cloudflared_image: cloudflare/cloudflared:2026.7.1
 
-# Plex CT (110) backend for the public file-provider router (Step 9). Plex does
+# Plex CT (110) backend for the file-provider router (Step 9). Plex does
 # not run in Docker, so Traefik reaches it over the LAN at this address.
 docker_host_plex_url: http://192.168.1.110:32400
 

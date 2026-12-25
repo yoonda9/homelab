@@ -435,19 +435,21 @@ WAN IP as its source:
 tcpdump -ni veth111i0 'tcp[tcpflags] & tcp-syn != 0 and tcp[tcpflags] & tcp-ack == 0 and dst port 443 and not src host 192.168.1.111'
 ```
 
-**Re-check**, from VM 120. The WAN IP is the `plex` record, the only DNS-only
-record; every other host resolves to Cloudflare.
+**Re-check**, from VM 120. Plex left the public router in 2026-12, so read the WAN
+IP from the router, and the positive control is an unknown host: Traefik answers it
+404 before any allowlist. With the port-forwards deleted (`plex-tailscale.md` §5)
+every probe times out instead, which closes this path.
 
 ```sh
-W=$(dig +short plex.<domain>)
-for h in whoami grafana prometheus traefik track; do
+W=<WAN IP>
+for h in whoami grafana prometheus traefik track plex; do
   printf '%s ' $h
   curl -sk -m 6 -o /dev/null -w '%{http_code}\n' --resolve $h.<domain>:443:$W https://$h.<domain>/
 done
-curl -sk -m 6 -o /dev/null -w '%{http_code}\n' --resolve plex.<domain>:443:$W https://plex.<domain>/identity
+curl -sk -m 6 -o /dev/null -w '%{http_code}\n' --resolve nosuch.<domain>:443:$W https://nosuch.<domain>/
 ```
 
-Expect 403 for every internal host and 200 for plex. If plex fails too, the
+Expect 403 for every internal host and 404 for nosuch. If nosuch fails too, the
 hairpin path is down and the result proves nothing. A 200 from an internal host
 means the hairpin is open: run the capture above to read the source. Source
 `.120` means narrow `internal-allowlist` to exclude the runner IPs (a

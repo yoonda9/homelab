@@ -133,22 +133,13 @@ grep -qxF 'root:993:1' /etc/subgid || echo 'root:993:1' >> /etc/subgid   # rende
 If you change the host GIDs (so `tofu/locals.tf`'s `host_gids` change), update
 these `/etc/subgid` lines to match the new punch GIDs.
 
-## 5. Router port-forward (placeholder)
+## 5. Router port-forwards: none
 
-Public ingress (Traefik on the Docker-host LXC) requires the home router to
-forward inbound web traffic to the LXC. This is a **manual router change**, filled
-in once the Docker-host CT exists (Step 3+):
-
-| Protocol | External port | Internal target  | Notes                                  |
-| -------- | ------------- | ---------------- | -------------------------------------- |
-| TCP      | 80            | `192.168.1.111`  | HTTP→HTTPS redirect only               |
-| TCP      | 443           | `192.168.1.111`  | HTTPS (Traefik); `plex.yoonnation.com` |
-
-> Certificates are issued over **DNS-01** (Cloudflare), so **no inbound `:80` is
-> needed for ACME** — port 80 is forwarded only for the HTTP→HTTPS redirect. Port
-> `443` is required so `plex.yoonnation.com` (grey/DNS-only home-IP `A` record)
-> reaches Traefik directly; the internal dashboards do **not** rely on this
-> forward from WAN — they go through the Cloudflare tunnel (§7).
+**Forward nothing.** Dashboards arrive over the outbound Cloudflare tunnel (§7),
+Plex over Tailscale (`plex-tailscale.md`), and certificates are issued over
+**DNS-01**, so no service needs an inbound port. Delete any forward to
+`192.168.1.110` or `192.168.1.111`, and check the router's UPnP list too: Plex maps
+its own port while Remote Access is enabled.
 
 ---
 
@@ -211,10 +202,9 @@ Full procedure: **`cloudflare-access.md`**.
 
 ### 7.4 Grey (DNS-only) `plex` A-record
 
-Leave **`plex.yoonnation.com`** as a **grey (DNS-only) `A` record** to the home
-IP. Plex is **not** routed through the tunnel/Access (Cloudflare ToS bars media
-through the proxy) — it stays public via the `:443` port-forward (§5) with its own
-auth.
+Keep **`plex.yoonnation.com`** a **grey (DNS-only) `A` record** to
+`192.168.1.111`. Plex is **not** routed through the tunnel/Access (Cloudflare ToS
+bars media through the proxy); see **`plex-tailscale.md`**.
 
 ### 7.5 Tailscale split-DNS entry (the direct dual-path)
 
@@ -222,7 +212,7 @@ In the **Tailscale admin console → DNS**, add a **split-DNS** override scoped 
 `yoonnation.com` that resolves the dashboard hosts →
 **`192.168.1.111`** for tailnet devices (over IPv4 **and** IPv6), so on-tailnet
 clients reach the origin directly, bypassing Cloudflare. **Do not** override
-`plex.yoonnation.com` (keep its grey home-IP `A` record).
+`plex.yoonnation.com` (keep its grey `A` record).
 
 Full procedure: **`tailscale-split-dns.md`**.
 

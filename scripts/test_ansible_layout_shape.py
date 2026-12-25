@@ -115,16 +115,13 @@ def test_group_vars_required_keys() -> bool:
     return ok
 
 
-def test_public_services_is_plex() -> bool:
+def test_public_services_is_empty() -> bool:
     all_yml = ANSIBLE / "group_vars" / "all" / "vars.yml"
     if not all_yml.is_file():
-        print("FAIL: public_services == [plex] (vars.yml missing)")
+        print("FAIL: public_services is an explicit empty list (vars.yml missing)")
         return False
-    body = all_yml.read_text()
-    # plex must be the public service; tolerate inline (- plex / [plex]) styles.
-    has_plex = re.search(r'(?s)public_services\s*:\s*(\[[^\]]*\bplex\b[^\]]*\]|(?:\s*#.*)?\n(?:\s*-\s*\w+\s*\n)*\s*-\s*plex\b)', body)
-    ok = has_plex is not None
-    print(f"{'OK' if ok else 'FAIL'}: public_services lists plex")
+    ok = re.search(r'(?m)^public_services:[ \t]*\[[ \t]*\][ \t]*(?:#.*)?$', all_yml.read_text()) is not None
+    print(f"{'OK' if ok else 'FAIL'}: public_services is an explicit empty list")
     return ok
 
 
@@ -680,7 +677,7 @@ def main() -> int:
         test_cfg_points_at_inventory(),
         test_site_applies_common_role(),
         test_group_vars_required_keys(),
-        test_public_services_is_plex(),
+        test_public_services_is_empty(),
         test_vault_is_encrypted(),
         test_common_role_idempotent(),
         test_plex_role_tasks_exist(),

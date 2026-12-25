@@ -22,8 +22,14 @@ services:
     restart: unless-stopped
     logging: *default-logging
     ports:
-      - "80:80"
-      - "443:443"
+      # IPv4 only, on purpose. The compose network has no IPv6, so docker-proxy
+      # relays any connection to a [::] publish from the bridge gateway 172.18.0.1,
+      # which internal-allowlist admits (172.16.0.0/12): every internal router then
+      # answers any IPv6 client that can reach this CT. Measured 2026-12-23 against
+      # the CT's global address (X-Real-Ip 172.18.0.1; Prometheus 200, no login).
+      # IPv4 keeps the client's address. Do not drop the 0.0.0.0.
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
       # No insecure dashboard publish: the API/dashboard is served only via the
       # routed api@internal service behind the traefik-dashboard router (dynamic.yml.j2).
     # CF_DNS_API_TOKEN is read from the sibling .env (rendered from vault), used
@@ -301,6 +307,12 @@ services:
     # container-side path on BOTH lines stays green and moving one reddens.
     command:
       - --config.file=/etc/blackbox_exporter/blackbox.yml
+    # The proxied probe dials https://plex.<domain>. Public DNS gives the home WAN
+    # IP: through the router's hairpin the source becomes the WAN IP, which plex's
+    # internal-allowlist refuses (403), and with the port-forwards gone there is no
+    # path at all. host-gateway sends it to Traefik's published port on this host.
+    extra_hosts:
+      - "plex.{{ domain }}:host-gateway"
     volumes:
       - {{ docker_host_project_dir }}/blackbox/blackbox.yml:/etc/blackbox_exporter/blackbox.yml:ro
 
