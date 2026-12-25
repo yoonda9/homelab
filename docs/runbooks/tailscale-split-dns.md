@@ -75,7 +75,7 @@ reaching the box over **v4 or v6** is let through the direct path identically.
 is **not** routed through Cloudflare (media ToS) and is **not** part of the
 dashboard dual-path: tailnet clients use CT 110's own node
 (`https://plex.comet-wrasse.ts.net`, see `plex-tailscale.md`). The name has no public
-record; the router's DNS answers `192.168.1.110` for LAN clients.
+record; the router's DNS answers `192.168.1.111` for LAN clients.
 
 If the override is scoped to the specific dashboard hosts, Plex is untouched by
 construction. If you instead point a restricted nameserver at the whole

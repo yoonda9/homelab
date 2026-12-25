@@ -5,7 +5,7 @@ CT 110 joins the tailnet as `plex`. Three ways in, none of them public:
 | From | Address | Served by |
 |---|---|---|
 | Tailnet | `https://plex.comet-wrasse.ts.net` | `tailscale serve` on CT 110, proxying to `:32400` |
-| LAN | `http://plex.yoonnation.com:32400` | Plex itself; the router's DNS answers `192.168.1.110` |
+| LAN | `https://plex.yoonnation.com` | Traefik on CT 111; the router's DNS answers `192.168.1.111` |
 | LAN, by IP | `http://192.168.1.110:32400` | Plex itself |
 
 Deployed 2026-12-25 (steps 1-3). `plex.yoonnation.com` has no public DNS record.
@@ -75,7 +75,7 @@ If the tailnet policy is not allow-all, grant the ports:
 In Plex, **Settings → Server → Network**:
 
 - **Custom server access URLs:**
-  `https://plex.comet-wrasse.ts.net:443,http://plex.yoonnation.com:32400`
+  `https://plex.comet-wrasse.ts.net:443,http://192.168.1.110:32400`
 - **LAN Networks:** `192.168.1.0/24,100.64.0.0/10`, so tailnet clients are not
   treated as remote
 - **List of IP addresses and networks that are allowed without auth:** empty
@@ -90,6 +90,17 @@ off before testing, or the app can connect the old way and the test proves nothi
 | Mobile data, Tailscale on | plays (tailnet address) |
 | Mobile data, Tailscale off | cannot connect |
 
+### After signing out all devices
+
+This also signs the server out: it is **unclaimed and serves the LAN without a login**
+until it is claimed again (`plex-claim.md` §2), so do that at once. It also revokes
+`vault_plex_token`, and `PlexUnreachable` fires. Put the server's new `PlexOnlineToken`
+(in `Preferences.xml` on CT 110) in the vault, then, from `ansible/`:
+
+```sh
+ansible-playbook site.yml --limit docker_host
+```
+
 ## 5. Close the public path
 
 1. On the router, delete the forwards for TCP 32400, 80 and 443. Certificates renew
@@ -99,9 +110,9 @@ off before testing, or the app can connect the old way and the test proves nothi
    2026-12-25: TCP 21056 expired and was not renewed). The UDP mapping to
    `192.168.1.110:41641` is Tailscale's and stays.
 3. In Cloudflare DNS, delete the `plex` record. In the router's DNS, point
-   `plex.yoonnation.com` at `192.168.1.110`. `https://` on that name then has no
-   listener at home; a browser that wants Traefik's route needs the name to resolve
-   to `192.168.1.111` instead. Devices that use a public resolver (the dev box asks
+   `plex.yoonnation.com` at `192.168.1.111` (Traefik), not at Plex: nothing on
+   `192.168.1.110` serves HTTPS to the LAN. Port 32400 does not answer on that name,
+   so apps use Plex's IP address. Devices that use a public resolver (the dev box asks
    8.8.8.8) cannot resolve the name at all: use the tailnet address there.
 4. Check that the router's IPv6 firewall drops unsolicited inbound traffic.
 5. From mobile data with Tailscale off, confirm the WAN IP answers on none of
