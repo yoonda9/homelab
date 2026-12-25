@@ -102,6 +102,13 @@ module "plex" {
       gid  = local.host_gids.video
       mode = "0660"
     },
+    # The TUN device tailscaled needs (roles/tailscale_node). Appended last so the
+    # GPU nodes keep dev0/dev1. In-CT root:root 0660: only root's tailscaled opens it.
+    {
+      path = "/dev/net/tun"
+      gid  = 0
+      mode = "0660"
+    },
   ]
 
   bind_mounts = [

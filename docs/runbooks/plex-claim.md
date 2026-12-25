@@ -1,9 +1,8 @@
-# Runbook: Plex claim + public access URL (`plex.yoonnation.com`)
+# Runbook: Plex claim + access URLs
 
 This runbook covers the **manual** Plex Media Server steps that Ansible cannot
 automate: claiming the server to a Plex account (the claim token is short-lived
-and account-bound) and setting the **Custom server access URLs** so the public
-Traefik router at `plex.yoonnation.com` works. Run it once, after the `plex`
+and account-bound) and setting the access URLs. Run it once, after the `plex`
 role has applied to CT 110 and the `vainfo`→`iHD` acceptance gate has passed.
 
 Everything here is **outside the automation "done" scope** (design §4.3): the
@@ -43,21 +42,10 @@ scripted into the role, so claim interactively:
 
 ---
 
-## 3. Set the public access URL
+## 3. Set the access URLs
 
-Plex must advertise the public hostname so remote clients reach it through the
-Traefik public router (`plex.yoonnation.com` → `http://192.168.1.110:32400`,
-design §4.4):
-
-1. In Plex: **Settings → Server → Network**.
-2. Under **Custom server access URLs**, enter:
-
-   ```
-   https://plex.yoonnation.com:443
-   ```
-
-3. Save. Leave **Remote Access** otherwise on Plex's defaults; the inbound path
-   is terminated by Traefik (TLS) and forwarded to `:32400`.
+Plex is not public. Set **Custom server access URLs**, **LAN Networks** and the
+Remote Access and Relay switches as in **`plex-tailscale.md`** §4.
 
 ---
 
@@ -66,9 +54,7 @@ design §4.4):
 - **Hardware transcode:** force a transcode (e.g. play a file at a lower quality
   from a remote client) and confirm the Plex **Dashboard** shows
   **"Transcode (hw)"** on the active session.
-- **Public reachability:** from off-LAN, `curl -I https://plex.yoonnation.com`
-  returns `200`/`401` with a valid Let's Encrypt certificate (not the self-signed
-  interim cert).
+- **Reachability:** the phone table in `plex-tailscale.md` §4.
 
 ---
 

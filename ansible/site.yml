@@ -49,6 +49,8 @@
   become: true
   roles:
     - plex
+    # After plex, so Plex converges even when the tunnel device is still missing.
+    - tailscale_node
 
 # GitLab runner VM (120): Ubuntu 26.04 guest. `common` runs first (above, on
 # `all`); this play targets only the gitlab_runner group (shared VM hardening,

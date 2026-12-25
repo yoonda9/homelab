@@ -1,0 +1,15 @@
+---
+galaxy_info:
+  role_name: tailscale_node
+  namespace: homelab
+  author: homelab maintainers
+  description: Install tailscaled (kernel mode) on a Debian guest; the operator joins it to the tailnet.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Debian
+      versions:
+        - trixie
+  galaxy_tags:
+    - homelab
+    - tailscale

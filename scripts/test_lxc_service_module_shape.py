@@ -316,6 +316,9 @@ def test_plex_module_wired() -> bool:
         "card1 passthrough": re.search(r"/dev/dri/card1", b),
         "render gid from host_gids": re.search(r"local\.host_gids\.render", b),
         "video gid from host_gids": re.search(r"local\.host_gids\.video", b),
+        "tun passthrough, last": re.search(
+            r'/dev/dri/card1.*?/dev/net/tun"\s*\n\s*gid\s*=\s*0\s*\n\s*mode\s*=\s*"0660"\s*\n\s*\},\s*\n\s*\]', b, re.DOTALL
+        ),
         "tank media bind host": re.search(r'host_path\s*=\s*"/tank/Media"', b),
         "media bind ct path": re.search(r'ct_path\s*=\s*"/media"', b),
         "gid_maps tiled": re.search(r"gid_maps\s*=\s*local\.plex_gid_maps", b),
