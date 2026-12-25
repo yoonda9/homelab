@@ -65,7 +65,7 @@ docker_host_pve_token_name: prometheus
 # Cloudflare Tunnel connector (Step 4). Concrete pin, live-verified real/current
 # on Docker Hub (2026-07-14: current `latest`, multi-arch). Outbound-only — the
 # service publishes no ports; TUNNEL_TOKEN comes from the vault via env.j2.
-docker_host_cloudflared_image: cloudflare/cloudflared:2026.7.1
+docker_host_cloudflared_image: cloudflare/cloudflared:2026.12.2
 
 # Plex CT (110) backend for the file-provider router (Step 9). Plex does
 # not run in Docker, so Traefik reaches it over the LAN at this address.
