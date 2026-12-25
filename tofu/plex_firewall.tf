@@ -20,9 +20,9 @@ variable "plex_firewall_stage" {
 }
 
 variable "plex_ssh_sources" {
-  description = "LAN addresses that may SSH to CT 110: the dev box and the laptop. SSH over the tailnet and `pct enter 110` on pve do not depend on this."
+  description = "LAN addresses that may SSH to CT 110: the dev box. Other machines use SSH over the tailnet. That and `pct enter 110` on pve do not depend on this."
   type        = list(string)
-  default     = ["192.168.1.60", "192.168.1.219"]
+  default     = ["192.168.1.60"]
 
   validation {
     condition     = length(var.plex_ssh_sources) > 0 && alltrue([for a in var.plex_ssh_sources : can(regex("^192\\.168\\.1\\.[0-9]{1,3}$", a))])

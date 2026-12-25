@@ -6,7 +6,7 @@ undo it. **Not deployed yet.**
 
 | Direction | Allowed | Everything else |
 |---|---|---|
-| In, IPv4 | 32400 from the LAN; 9100 from CT 111; 22 from the dev box and the laptop; UDP 41641 (Tailscale) from anywhere | dropped |
+| In, IPv4 | 32400 from the LAN; 9100 from CT 111; 22 from the dev box; UDP 41641 (Tailscale) from anywhere | dropped |
 | Out, IPv4 | DNS and NAT-PMP (UDP 5351) to the router; the whole internet | private ranges, link-local, multicast and broadcast dropped |
 | IPv6, both ways | nothing | dropped |
 
@@ -41,8 +41,8 @@ SSH to CT 110 over the tailnet also skips these rules, which makes it a second w
 
 Set these in a gitignored `tofu/terraform.tfvars`, so later applies keep them.
 
-- `plex_ssh_sources`: default `["192.168.1.60", "192.168.1.219"]`. Both must be fixed
-  addresses or DHCP reservations.
+- `plex_ssh_sources`: default `["192.168.1.60"]`, the dev box, which has a static
+  address. Other machines, such as `plutonium`, use SSH over the tailnet.
 - `plex_lan_cast_targets`: default `[]`. Plex was seen holding a connection to
   `192.168.1.163:8008`, a cast device. With the default, the *server* can no longer
   find or control cast devices. Casting from a phone app still works in principle: the
@@ -104,13 +104,12 @@ Step 1 restarts CT 110, so pick a time when nobody is watching.
 |---|---|---|
 | Phone on Wi-Fi, Tailscale off: play something | plays | plays |
 | Phone on mobile data, Tailscale on: play something | plays | plays |
-| **New** SSH session from the dev box, and from the laptop | works | works |
+| **New** SSH session from the dev box (LAN), and from `plutonium` (tailnet) | works | works |
 | `curl -m 5 http://192.168.1.110:32400/identity` from the dev box | 200 | 200 |
 | `curl -m 5 http://192.168.1.110:9100/metrics` from the dev box | answers | times out |
 | `tailscale ping plex` from another tailnet device | direct | direct |
 
-Prometheus, from the dev box. No target may go from `up` to `down` (`plex-exporter` was
-already down on 2026-12-25):
+Prometheus, from the dev box. No target may go from `up` to `down`:
 
 ```sh
 ssh root@192.168.1.111 'docker exec stack-prometheus-1 wget -qO- "http://localhost:9090/api/v1/targets?state=active"' \
@@ -134,8 +133,9 @@ probe "$(tailscale ip -4 pve)" 8006
 EOF
 ```
 
-One expected difference: `https://plex.yoonnation.com` on the LAN has no listener. It
-was refused at once; now it times out. Use `http://` with port 32400.
+`https://plex.yoonnation.com` on the LAN goes through Traefik on CT 111 and must still
+load. `https://` straight to `192.168.1.110` has no listener: it was refused at once,
+and now it times out.
 
 ## Rollback
 

@@ -123,11 +123,11 @@ def test_setting_defaults() -> bool:
     ssh = _block(text, r'variable\s+"plex_ssh_sources"')
     cast = _block(text, r'variable\s+"plex_lan_cast_targets"')
     ok = (
-        _has(ssh, 'default = ["192.168.1.60", "192.168.1.219"]')
+        _has(ssh, 'default = ["192.168.1.60"]')
         and "length(var.plex_ssh_sources) > 0" in ssh
         and _has(cast, "default = []")
     )
-    return _report(ok, "SSH defaults to .60 and .219 and cannot be empty; casting defaults to off")
+    return _report(ok, "SSH defaults to .60 only and cannot be empty; casting defaults to off")
 
 
 def test_drop_list() -> bool:
