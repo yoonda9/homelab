@@ -8,7 +8,7 @@ docker_host_project_dir: /opt/stack
 # dependency (see meta/main.yml); package selection lives in that role's vars.
 
 # Container images for the smoke stack.
-docker_host_traefik_image: traefik:v3.7.5
+docker_host_traefik_image: traefik:v3.7.23
 docker_host_whoami_image: traefik/whoami:v1.11.0
 
 # Internal-only extras stack images (Step 10). All LAN/Tailscale-only, routed by
