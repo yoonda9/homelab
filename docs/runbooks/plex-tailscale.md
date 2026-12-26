@@ -12,6 +12,8 @@ Deployed 2026-12-25 (steps 1-3). `plex.yoonnation.com` has no public DNS record.
 
 Do the steps in order: the public path is closed last, after the new one is proven.
 
+The firewall that limits what CT 110 can reach is separate: `plex-firewall.md`.
+
 ## 1. Pass the TUN device to CT 110
 
 ```sh

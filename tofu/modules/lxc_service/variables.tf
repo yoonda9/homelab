@@ -49,6 +49,12 @@ variable "bridge" {
   default = "vmbr0"
 }
 
+variable "firewall" {
+  type        = bool
+  default     = false
+  description = "Put eth0 behind the Proxmox firewall. Filters nothing until the container's own firewall options are enabled (modules/ct_firewall). Changing it updates in place but restarts the container."
+}
+
 variable "template_file_id" {
   type        = string
   description = "vztmpl file id to provision from, e.g. \"local:vztmpl/debian-13-standard_13.x_amd64.tar.zst\" (caller passes the download_file resource id)."
