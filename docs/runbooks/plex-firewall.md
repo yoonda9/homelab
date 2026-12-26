@@ -2,7 +2,7 @@
 
 pve filters CT 110's network so that a compromised Plex cannot open connections to
 the LAN, and only the ports below can be reached. Root inside the container cannot
-undo it. **Not deployed yet.**
+undo it. **Deployed 2026-12-25.**
 
 | Direction | Allowed | Everything else |
 |---|---|---|
@@ -22,10 +22,11 @@ through the router's NAT-PMP mapping.
 
 Tailnet traffic is inside WireGuard, so pve sees only UDP 41641. On 2026-12-25 CT 110
 could open pve's web UI and SSH port, and the dev box's SSH port, at their tailnet
-addresses. **Until the tailnet policy stops that, the LAN block can be bypassed.**
+addresses. The tailnet policy now stops that. **If a policy change reopens it, the LAN
+block can be bypassed.**
 
-In the Tailscale admin console, give the `plex` node a tag (`tag:plex`) and make sure
-no grant has that tag, or `*`, as its source. `autogroup:member` does not include
+The `plex` node has the tag `tag:plex`. In the Tailscale admin console, make sure no
+grant has that tag, or `*`, as its source. `autogroup:member` does not include
 tagged nodes, so this keeps your devices' access to Plex and removes Plex's to them:
 
 ```json
@@ -116,8 +117,8 @@ ssh root@192.168.1.111 'docker exec stack-prometheus-1 wget -qO- "http://localho
   | python3 -c 'import json,sys; [print(t["health"], t["scrapePool"], t["labels"]["instance"]) for t in json.load(sys.stdin)["data"]["activeTargets"]]'
 ```
 
-From CT 110: package updates, then connections that must be blocked. The last line is
-the tailnet gap: it stays `OPEN` until the tailnet policy changes.
+From CT 110: package updates, then connections that must be blocked. The last line
+tests the tailnet policy, not this firewall.
 
 ```sh
 ssh root@192.168.1.110 'bash -s' <<'EOF'
